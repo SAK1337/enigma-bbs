@@ -43,6 +43,11 @@ function identityLinkError(err) {
     return Errors.General(err.message);
 }
 
+//
+//  The functions below call |cb| outside their try, so a throw from the
+//  caller's callback is not caught and reported back through that same
+//  callback as a database error.
+//
 function linkIdentity(userId, issuer, subject, assurance, cb) {
     try {
         userDb
@@ -52,44 +57,47 @@ function linkIdentity(userId, issuer, subject, assurance, cb) {
                 VALUES (?, ?, ?, ?, ?);`
             )
             .run(issuer, subject, userId, assurance, getISOTimestampString());
-        return cb(null);
     } catch (err) {
         return cb(identityLinkError(err));
     }
+    return cb(null);
 }
 
 function getUserIdForIdentity(issuer, subject, cb) {
+    let row;
     try {
-        const row = userDb
+        row = userDb
             .prepare(
                 `SELECT user_id FROM user_external_identity
                 WHERE issuer = ? AND subject = ?;`
             )
             .get(issuer, subject);
-        return cb(null, row ? row.user_id : null);
     } catch (err) {
         return cb(Errors.General(err.message));
     }
+    return cb(null, row ? row.user_id : null);
 }
 
 function getIdentityForUser(userId, issuer, cb) {
+    let row;
     try {
-        const row = userDb
+        row = userDb
             .prepare(
                 `SELECT issuer, subject, user_id, assurance, linked_at
                 FROM user_external_identity
                 WHERE user_id = ? AND issuer = ?;`
             )
             .get(userId, issuer);
-        return cb(null, identityFromRow(row));
     } catch (err) {
         return cb(Errors.General(err.message));
     }
+    return cb(null, identityFromRow(row));
 }
 
 function listIdentitiesForUser(userId, cb) {
+    let rows;
     try {
-        const rows = userDb
+        rows = userDb
             .prepare(
                 `SELECT issuer, subject, user_id, assurance, linked_at
                 FROM user_external_identity
@@ -97,22 +105,23 @@ function listIdentitiesForUser(userId, cb) {
                 ORDER BY issuer;`
             )
             .all(userId);
-        return cb(null, rows.map(identityFromRow));
     } catch (err) {
         return cb(Errors.General(err.message));
     }
+    return cb(null, rows.map(identityFromRow));
 }
 
 function unlinkIdentity(userId, issuer, cb) {
+    let result;
     try {
-        const result = userDb
+        result = userDb
             .prepare(
                 `DELETE FROM user_external_identity
                 WHERE user_id = ? AND issuer = ?;`
             )
             .run(userId, issuer);
-        return cb(null, result.changes > 0);
     } catch (err) {
         return cb(Errors.General(err.message));
     }
+    return cb(null, result.changes > 0);
 }

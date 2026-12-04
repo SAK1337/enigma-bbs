@@ -72,8 +72,12 @@ function createFileDatabase() {
     return dbs.file;
 }
 
-function createUserDatabase() {
-    dbs.user = openDatabase(':memory:');
+//
+//  The same for the user database, installed as dbs.user. Given an existing
+//  |db|, runs the schema on it again, as a restart does.
+//
+function createUserDatabase(db = openDatabase(':memory:')) {
+    dbs.user = db;
     DB_INIT_TABLE.user();
     return dbs.user;
 }

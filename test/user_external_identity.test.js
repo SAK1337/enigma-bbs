@@ -8,17 +8,39 @@ const db = dbModule.createUserDatabase();
 const UserExternalIdentity = require('../core/user_external_identity');
 
 describe('user external identity schema', function () {
-    it('initialises an in-memory user database twice', function () {
-        const firstDb = dbModule.createUserDatabase();
-        assert.doesNotThrow(() => dbModule.createUserDatabase());
+    it('initialises the same user database twice, keeping its links', function () {
+        const testDb = dbModule.createUserDatabase();
+        const userId = testDb
+            .prepare(`INSERT INTO user (user_name) VALUES (?);`)
+            .run('linked-user').lastInsertRowid;
+        testDb
+            .prepare(
+                `INSERT INTO user_external_identity
+                    (issuer, subject, user_id, assurance, linked_at)
+                VALUES (?, ?, ?, ?, ?);`
+            )
+            .run('https://issuer.example', 'subject', userId, 'orb', '2026-12-04');
 
-        const table = firstDb
+        assert.doesNotThrow(() => dbModule.createUserDatabase(testDb));
+        assert.equal(dbModule.dbs.user, testDb);
+
+        const table = testDb
             .prepare(
                 `SELECT name FROM sqlite_master
                 WHERE type = 'table' AND name = 'user_external_identity';`
             )
             .get();
         assert.ok(table);
+        const links = testDb.prepare(`SELECT * FROM user_external_identity;`).all();
+        assert.deepEqual(links, [
+            {
+                issuer: 'https://issuer.example',
+                subject: 'subject',
+                user_id: userId,
+                assurance: 'orb',
+                linked_at: '2026-12-04',
+            },
+        ]);
     });
 
     it('removes identity links when a user row is deleted', function () {
@@ -253,6 +275,63 @@ describe('userExternalIdentity', function () {
             ],
             done
         );
+    });
+
+    describe('a throw in the callback', function () {
+        //  |call(cb)| starts an operation; its callback throws
+        function callbackErrorWhenThrowing(call) {
+            const errs = [];
+            assert.throws(
+                () =>
+                    call(err => {
+                        errs.push(err);
+                        throw new Error('downstream');
+                    }),
+                /downstream/
+            );
+            assert.equal(errs.length, 1, 'the callback runs once');
+            return errs[0];
+        }
+
+        const link = cb =>
+            UserExternalIdentity.linkIdentity(userId, issuer, 'first-subject', 'orb', cb);
+
+        const OPERATIONS = {
+            getUserIdForIdentity: cb =>
+                UserExternalIdentity.getUserIdForIdentity(issuer, 'first-subject', cb),
+            getIdentityForUser: cb =>
+                UserExternalIdentity.getIdentityForUser(userId, issuer, cb),
+            listIdentitiesForUser: cb =>
+                UserExternalIdentity.listIdentitiesForUser(userId, cb),
+            unlinkIdentity: cb => UserExternalIdentity.unlinkIdentity(userId, issuer, cb),
+        };
+
+        it('linkIdentity() lets it reach the caller, and calls back once', function () {
+            assert.ifError(callbackErrorWhenThrowing(link));
+            assertFirstLinkUnchanged();
+        });
+
+        it('linkIdentity() does the same when it reports a conflict', function () {
+            link(err => assert.ifError(err));
+            const err = callbackErrorWhenThrowing(cb =>
+                UserExternalIdentity.linkIdentity(
+                    secondUserId,
+                    issuer,
+                    'first-subject',
+                    'orb',
+                    cb
+                )
+            );
+            assert.equal(err.reason, 'identity already linked');
+            assertFirstLinkUnchanged();
+        });
+
+        for (const [name, call] of Object.entries(OPERATIONS)) {
+            it(`${name}() lets it reach the caller, and calls back once`, function () {
+                link(err => assert.ifError(err));
+                assert.ifError(callbackErrorWhenThrowing(call));
+            });
+        }
     });
 
     it('links an identity and looks it up in both directions', function (done) {
