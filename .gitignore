@@ -38,3 +38,9 @@ dev_util/term_harness/.work/
 
 #   Local research notes: kept out of the repository
 research/
+
+#   OpenSpec: local planning files and the agent skills it installs
+/openspec/
+.agents/skills/openspec*
+.agents/skills/.openspec-target
+.claude/skills/openspec*
