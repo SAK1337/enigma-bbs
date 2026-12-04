@@ -52,7 +52,7 @@ The `user` command covers various user operations.
 usage: oputil.js user <action> [<arguments>]
 
 Actions:
-  info USERNAME                Display information about a user
+  info USERNAME                Display user information and identity links
 
   pw USERNAME PASSWORD         Set a user's password
   (passwd|password)
@@ -90,6 +90,9 @@ Actions:
                                unlimited; "clear" removes the override so the
                                bands apply again.
 
+  remove-identity USERNAME ISSUER
+                               Remove a user's identity link for ISSUER
+
   list [FILTER]                List users with optional FILTER.
 
   Valid filters:
@@ -116,7 +119,7 @@ info arguments:
 
 | Action    | Description       | Examples                              | Aliases   |
 |-----------|-------------------|---------------------------------------|-----------|
-| `info` | Display user information| `./oputil.js user info joeuser` | N/A |
+| `info` | Display user information, including linked external identities (issuer, assurance label and link time, but not the opaque subject) | `./oputil.js user info joeuser` | N/A |
 | `pw`        | Set password      | `./oputil.js user pw joeuser s3cr37`  | `passwd`, `password` |
 | `rm`        | Removes user      | `./oputil.js user del joeuser`        | `remove`, `del`, `delete` |
 | `rename` | Renames a user | `./oputil.js user rename joeuser joe` | `mv` |
@@ -127,6 +130,10 @@ info arguments:
 | `lock` | Locks the user account: no logins, with any password or key, until `activate`. Unlike a lock from failed logins, it does not run out (`users.failedLogin.autoUnlockMinutes`) and an email password reset does not clear it | `./oputil.js user lock joeuser` | N/A |
 | `group`   | Modifies users group membership   | Add to group: `./oputil.js user group joeuser +derp`<br/>Remove from group: `./oputil.js user group joeuser ~derp`   | N/A    |
 | `time`   | Sets a user's daily time allowance, overriding any [`users.timeLimits`](../configuration/time-limits.md) band. `0` means unlimited; `clear` removes the override so the bands apply again.   | `./oputil.js user time joeuser 120`<br/>`./oputil.js user time joeuser clear`   | N/A    |
+| `remove-identity` | Removes the user's external identity link for the exact issuer. Exits with an error if that account has no link for the issuer. | `./oputil.js user remove-identity joeuser https://auth.world.org` | N/A |
+
+#### External identities
+`user info` lists each linked identity's issuer, assurance label and link time. It does not display the issuer's opaque subject. Use `remove-identity` to free a link so it can be linked to another account; the issuer must exactly match the stored value, including letter case.
 
 #### Manage 2FA/OTP
 While `oputil.js` can be used to manage a user's 2FA/OTP, it is highly recommended to require users to opt-in themselves. See [Security](../configuration/security.md) for details.
