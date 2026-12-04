@@ -30,6 +30,7 @@ exports.scheduledEventCheckpointDatabases = scheduledEventCheckpointDatabases;
 exports.scheduledEventBackupDatabases = scheduledEventBackupDatabases;
 exports.checkpointDatabases = checkpointDatabases;
 exports.createFileDatabase = createFileDatabase;
+exports.createUserDatabase = createUserDatabase;
 exports.backupDatabases = backupDatabases;
 exports.initMessageDatabase = initMessageDatabase;
 exports.migrateMessageIdAutoincrement = migrateMessageIdAutoincrement;
@@ -69,6 +70,12 @@ function createFileDatabase() {
     dbs.file = openDatabase(':memory:');
     DB_INIT_TABLE.file();
     return dbs.file;
+}
+
+function createUserDatabase() {
+    dbs.user = openDatabase(':memory:');
+    DB_INIT_TABLE.user();
+    return dbs.user;
 }
 
 function getDatabasePath(name) {
@@ -879,6 +886,17 @@ const DB_INIT_TABLE = {
                 token_type          VARCHAR NOT NULL,
                 timestamp           DATETIME NOT NULL,
                 UNIQUE(user_id, token_type),
+                FOREIGN KEY(user_id) REFERENCES user(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS user_external_identity (
+                issuer      VARCHAR NOT NULL,
+                subject     VARCHAR NOT NULL,
+                user_id     INTEGER NOT NULL,
+                assurance   VARCHAR,
+                linked_at   DATETIME NOT NULL,
+                UNIQUE(issuer, subject),
+                UNIQUE(issuer, user_id),
                 FOREIGN KEY(user_id) REFERENCES user(id) ON DELETE CASCADE
             );
         `);

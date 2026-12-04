@@ -208,7 +208,13 @@ function removeUser(user) {
                 const DeleteFrom = {
                     message: ['user_message_area_last_read'],
                     system: ['user_event_log'],
-                    user: ['api_refresh_tokens', 'api_keys', 'user_group_member', 'user'],
+                    user: [
+                        'api_refresh_tokens',
+                        'api_keys',
+                        'user_group_member',
+                        'user_external_identity',
+                        'user',
+                    ],
                     file: ['file_user_rating'],
                 };
 
