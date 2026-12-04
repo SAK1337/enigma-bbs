@@ -31,7 +31,7 @@ Commands:
     User: `usage: oputil.js user <action> [<arguments>]
 
 Actions:
-  info USERNAME                Display information about a user
+  info USERNAME                Display user information and identity links
 
   pw USERNAME PASSWORD         Set a user's password
   (passwd|password)
@@ -73,6 +73,9 @@ Actions:
                                Import a SSH public key for a user from KEYFILE
 
   remove-ssh-key USERNAME      Remove a user's SSH public key
+
+  remove-identity USERNAME ISSUER
+                               Remove a user's identity link for ISSUER
 
   fix-achievement-stats        Recalculate every user's achievement totals from
                                the achievements they actually earned. Totals

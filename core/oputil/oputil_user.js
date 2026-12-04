@@ -27,6 +27,21 @@ exports.findDriftedAchievementStats = findDriftedAchievementStats;
 exports.applyAchievementStats = applyAchievementStats;
 exports.findPostAreasByUser = findPostAreasByUser;
 exports.applyPostAreas = applyPostAreas;
+exports.formatExternalIdentities = formatExternalIdentities;
+
+function formatExternalIdentities(identities) {
+    if (!identities.length) {
+        return 'none';
+    }
+
+    return identities
+        .map(identity => {
+            const assurance = identity.assurance || 'N/A';
+            const linkedAt = moment(identity.linkedAt).format();
+            return `${identity.issuer} (assurance: ${assurance}, linked: ${linkedAt})`;
+        })
+        .join('\n               ');
+}
 
 function initAndGetUser(userName, cb) {
     async.waterfall(
@@ -208,7 +223,13 @@ function removeUser(user) {
                 const DeleteFrom = {
                     message: ['user_message_area_last_read'],
                     system: ['user_event_log'],
-                    user: ['api_refresh_tokens', 'api_keys', 'user_group_member', 'user'],
+                    user: [
+                        'api_refresh_tokens',
+                        'api_keys',
+                        'user_group_member',
+                        'user_external_identity',
+                        'user',
+                    ],
                     file: ['file_user_rating'],
                 };
 
@@ -446,6 +467,7 @@ function showUserInfo(user) {
     const User = require('../user');
     const ActivityPubSettings = require('../activitypub/settings');
     const { OTPTypes } = require('../user_2fa_otp');
+    const UserExternalIdentity = require('../user_external_identity');
 
     const statusDesc = () => {
         const status = user.properties[UserProps.AccountStatus];
@@ -546,7 +568,15 @@ ActivityPub  : ${apSettings.enabled ? 'enabled' : 'disabled'}`;
 OTP Backup   : ${backupCodesOrNa()}`;
     }
 
-    console.info(infoDump);
+    UserExternalIdentity.listIdentitiesForUser(user.userId, (err, identities) => {
+        if (err) {
+            process.exitCode = ExitCodes.ERROR;
+            return console.error(err.message);
+        }
+
+        infoDump += `\nIdentities   : ${formatExternalIdentities(identities)}`;
+        console.info(infoDump);
+    });
 }
 
 function twoFactorAuthOTP(user) {
@@ -855,6 +885,25 @@ function removeSSHKey(user) {
             return console.error(`Failed to remove SSH key: ${err.message}`);
         }
         console.info(`SSH public key removed for "${user.username}"`);
+    });
+}
+
+function removeIdentity(user) {
+    const issuer = argv._[argv._.length - 1].toString();
+    const UserExternalIdentity = require('../user_external_identity');
+
+    UserExternalIdentity.unlinkIdentity(user.userId, issuer, (err, removed) => {
+        if (err) {
+            process.exitCode = ExitCodes.ERROR;
+            return console.error(err.message);
+        }
+        if (!removed) {
+            process.exitCode = ExitCodes.ERROR;
+            return console.error(
+                `No identity from issuer "${issuer}" is linked to "${user.username}"`
+            );
+        }
+        console.info(`Identity from issuer "${issuer}" removed for "${user.username}"`);
     });
 }
 
@@ -1210,6 +1259,7 @@ function handleUserCommand() {
         '2fa-otp',
         'otp',
         'import-ssh-key',
+        'remove-identity',
         'time',
     ].includes(action);
 
@@ -1264,6 +1314,7 @@ function handleUserCommand() {
 
                 'import-ssh-key': importSSHKey,
                 'remove-ssh-key': removeSSHKey,
+                'remove-identity': removeIdentity,
 
                 'fix-achievement-stats': fixAchievementStats,
                 'backfill-post-areas': backfillPostAreas,
