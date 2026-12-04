@@ -35,3 +35,6 @@ dev_util/ngrok/enigma.local.yml
 
 #   Terminal harness: throwaway instance, dumps, local pip target
 dev_util/term_harness/.work/
+
+#   Local research notes: kept out of the repository
+research/
