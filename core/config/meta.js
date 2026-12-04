@@ -240,6 +240,19 @@ module.exports = {
         type: 'boolean',
         description: 'A successful password reset by email also unlocks a locked account.',
     },
+    'users.worldId.clientId': {
+        type: 'string',
+        description: 'Client identifier registered with the World ID OpenID Connect issuer.',
+    },
+    'users.worldId.clientSecret': {
+        type: 'string',
+        description: 'Secret for the registered World ID OpenID Connect client.',
+    },
+    'users.worldId.clientAuthMethod': {
+        type: 'string',
+        enum: ['client_secret_basic', 'client_secret_post'],
+        description: 'Client authentication method fixed when the World ID client was registered.',
+    },
     'users.twoFactorAuth.method': {
         type: 'string',
         enum: OTP_METHODS,

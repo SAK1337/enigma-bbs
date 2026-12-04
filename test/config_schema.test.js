@@ -479,6 +479,9 @@ describe('config schema against config_default.js', () => {
             'users.usernameMax',
             'users.usernameMin',
             'users.usernamePattern',
+            'users.worldId.clientAuthMethod',
+            'users.worldId.clientId',
+            'users.worldId.clientSecret',
         ];
 
         const defaults = require('../core/config_default')();
