@@ -1,0 +1,15 @@
+[0m[36m+------------------------------------------------------------------------------+
+|                         WORLD ID VERIFICATION                                |
++------------------------------------------------------------------------------+[0m
+
+  Status: %TL3
+
+  Choose an action:
+  %TM1
+
+  Password (required only to remove verification):
+  %ET2
+
+  Verification links one World identity to this account and grants the
+  configured verified-human group. Removal requires your password again.
+[36m  ESC: cancel[0m

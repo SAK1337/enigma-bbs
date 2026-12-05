@@ -1,0 +1,8 @@
+[0m[36m+------------------------------------------------------------------------------+
+|                         SECURE CONNECTION REQUIRED                           |
++------------------------------------------------------------------------------+[0m
+
+World ID verification is available only over SSH or another secure connection.
+Reconnect over a secure transport before starting or removing verification.
+
+Press any key to return.
