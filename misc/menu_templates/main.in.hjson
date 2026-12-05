@@ -1001,7 +1001,7 @@
             form: {
                 0: {
                     mci: {
-                        TM1: {
+                        VM1: {
                             argName: action
                             focus: true
                             items: [

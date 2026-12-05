@@ -738,8 +738,9 @@
 
 			userWorldIdConfig: {
 				mci: {
-					TM1: {
+					VM1: {
 						width: 24
+						height: 3
 						focusTextStyle: upper
 						styleSGR1: |08
 					}

@@ -23,7 +23,7 @@ function visibleLength(line) {
 }
 
 describe('World ID default theme', () => {
-    it('customizes the new menus and supplies each art file within 80 columns', () => {
+    it('customizes the new menus and supplies each art file within 79 columns', () => {
         ['userWorldIdConfig', 'userWorldIdWait', 'userWorldIdSecConnRequired'].forEach(
             menuName => {
                 assert.ok(theme.customization.menus[menuName], menuName);
@@ -32,9 +32,14 @@ describe('World ID default theme', () => {
                 assert.equal(fs.existsSync(artPath), true, artPath);
                 const lines = fs.readFileSync(artPath, 'utf8').split(/\r?\n/);
                 lines.forEach(line => {
-                    assert.ok(visibleLength(line) <= 80, `${artName}: ${line}`);
+                    assert.ok(visibleLength(line) <= 79, `${artName}: ${line}`);
                 });
             }
         );
+
+        const items = menuTemplate.menus.userWorldIdConfig.form[0].mci.VM1.items;
+        const actionView = theme.customization.menus.userWorldIdConfig.mci.VM1;
+        assert.equal(actionView.height, items.length);
+        assert.ok(actionView.width >= Math.max(...items.map(item => item.length)));
     });
 });
