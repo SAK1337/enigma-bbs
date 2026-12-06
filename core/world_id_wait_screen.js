@@ -115,7 +115,7 @@ exports.WorldIdWaitScreen = class WorldIdWaitScreen {
         if (row < 1 || row > height) {
             return;
         }
-        this.client.term.rawWrite(`\x1b[${row};1H\x1b[K${text}`);
+        this.client.term.write(`\x1b[${row};1H\x1b[K${text}`);
     }
 
     _finish(err, identity) {

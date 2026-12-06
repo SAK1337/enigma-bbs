@@ -2,8 +2,10 @@
 
 const { strict: assert } = require('assert');
 const { EventEmitter } = require('events');
+const jwt = require('jsonwebtoken');
 
 const FakeWorldIdIssuer = require('./helpers/fake_world_id_issuer');
+const { Errors } = require('../core/enig_error');
 const { WorldIdClient, requestJson } = require('../core/world_id');
 
 class FakeClock {
@@ -226,6 +228,33 @@ describe('World ID discovery and keys', () => {
             });
         });
     });
+
+    it('does not let a failed key fetch block an immediate retry', done => {
+        const issuer = new FakeWorldIdIssuer();
+        let failKeys = true;
+        const client = new WorldIdClient(worldIdConfig(issuer), {
+            request(url, options, cb) {
+                if (failKeys && url.endsWith('/keys')) {
+                    failKeys = false;
+                    return setImmediate(() => cb(new Error('temporary network failure')));
+                }
+                return issuer.request(url, options, cb);
+            },
+        });
+
+        client.getKey(issuer.kid, err => {
+            assert.match(err.message, /temporary network failure/);
+            client.getKey(issuer.kid, (retryErr, key) => {
+                assert.ifError(retryErr);
+                assert.ok(key);
+                assert.equal(
+                    issuer.requests.filter(r => r.url.endsWith('/keys')).length,
+                    1
+                );
+                done();
+            });
+        });
+    });
 });
 
 describe('World ID device flow start', () => {
@@ -323,10 +352,10 @@ describe('World ID device flow start', () => {
 });
 
 describe('World ID polling', () => {
-    async function setup(issuer) {
+    async function setup(issuer, request) {
         const clock = new FakeClock();
         const client = new WorldIdClient(worldIdConfig(issuer), {
-            request: issuer.request.bind(issuer),
+            request: request || issuer.request.bind(issuer),
             now: () => clock.now,
             setTimeout: clock.setTimeout.bind(clock),
             clearTimeout: clock.clearTimeout.bind(clock),
@@ -390,6 +419,106 @@ describe('World ID polling', () => {
         clock.tick(1);
         await flushCallbacks();
         assert.match((await result).message, /refused/);
+    });
+
+    [
+        ['a network error', new Error('temporary network failure')],
+        ['a timeout', Errors.Timeout('World ID request timed out')],
+    ].forEach(([name, requestError]) => {
+        it(`keeps polling after ${name}`, async () => {
+            const issuer = new FakeWorldIdIssuer();
+            issuer.queueTokenResponse(400, { error: 'access_denied' });
+            let failToken = true;
+            const { clock, client, flow } = await setup(issuer, (url, options, cb) => {
+                if (failToken && url.endsWith('/token')) {
+                    failToken = false;
+                    return setImmediate(() => cb(requestError));
+                }
+                return issuer.request(url, options, cb);
+            });
+            let finished = false;
+            const result = new Promise(resolve =>
+                client.poll(flow, err => {
+                    finished = true;
+                    resolve(err);
+                })
+            );
+
+            clock.tick(5000);
+            await flushCallbacks();
+            assert.equal(finished, false);
+            assert.equal(clock.timers.size, 1);
+            clock.tick(5000);
+            await flushCallbacks();
+            assert.match((await result).message, /refused/);
+            assert.equal(tokenRequestCount(issuer), 1);
+        });
+    });
+
+    it('keeps polling after a 5xx response', async () => {
+        const issuer = new FakeWorldIdIssuer();
+        issuer.queueTokenResponse(503, { error: 'temporarily_unavailable' });
+        issuer.queueTokenResponse(400, { error: 'access_denied' });
+        const { clock, client, flow } = await setup(issuer);
+        let finished = false;
+        const result = new Promise(resolve =>
+            client.poll(flow, err => {
+                finished = true;
+                resolve(err);
+            })
+        );
+
+        clock.tick(5000);
+        await flushCallbacks();
+        assert.equal(finished, false);
+        assert.equal(clock.timers.size, 1);
+        clock.tick(5000);
+        await flushCallbacks();
+        assert.match((await result).message, /refused/);
+        assert.equal(tokenRequestCount(issuer), 2);
+    });
+
+    it('honours Retry-After when the token endpoint returns 429', async () => {
+        const issuer = new FakeWorldIdIssuer();
+        issuer.queueTokenResponse(
+            429,
+            { error: 'too_many_requests' },
+            { 'Retry-After': '60' }
+        );
+        issuer.queueTokenResponse(400, { error: 'access_denied' });
+        const { clock, client, flow } = await setup(issuer);
+        const result = new Promise(resolve => client.poll(flow, err => resolve(err)));
+
+        clock.tick(5000);
+        await flushCallbacks();
+        assert.equal(tokenRequestCount(issuer), 1);
+        clock.tick(5000);
+        await flushCallbacks();
+        assert.equal(tokenRequestCount(issuer), 1);
+        clock.tick(55000);
+        await flushCallbacks();
+        assert.match((await result).message, /refused/);
+        assert.equal(tokenRequestCount(issuer), 2);
+    });
+
+    it('expires without another request during a retry delay', async () => {
+        const issuer = new FakeWorldIdIssuer();
+        issuer.queueTokenResponse(
+            429,
+            { error: 'too_many_requests' },
+            { 'Retry-After': '60' }
+        );
+        const { clock, client, flow } = await setup(issuer);
+        flow.expiresAt = clock.now + 10000;
+        const result = new Promise(resolve => client.poll(flow, err => resolve(err)));
+
+        clock.tick(5000);
+        await flushCallbacks();
+        clock.tick(60000);
+        await flushCallbacks();
+        assert.match((await result).message, /expired/);
+        assert.equal(tokenRequestCount(issuer), 1);
+        assert.equal(clock.timers.size, 0);
     });
 
     it('stops after access_denied', async () => {
@@ -518,6 +647,22 @@ describe('World ID token validation', () => {
         const now = Math.floor(Date.now() / 1000);
         const token = issuer.signToken({ iat: now - 600, exp: now - 300 });
         await assert.rejects(validate(issuer, token), /validation failed/);
+    });
+
+    it('rejects a token with no expiry', async () => {
+        const issuer = new FakeWorldIdIssuer();
+        const claims = jwt.decode(issuer.signToken());
+        delete claims.exp;
+        const token = issuer.signRawToken(claims);
+        await assert.rejects(validate(issuer, token), /no valid expiry/);
+    });
+
+    it('rejects a non-numeric expiry', async () => {
+        const issuer = new FakeWorldIdIssuer();
+        const claims = jwt.decode(issuer.signToken());
+        claims.exp = String(claims.exp);
+        const token = issuer.signRawToken(claims);
+        await assert.rejects(validate(issuer, token), /no valid expiry/);
     });
 
     it('rejects a class that is not accepted', async () => {

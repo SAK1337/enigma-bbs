@@ -44,6 +44,10 @@ exports.getModule = class UserWorldIdWaitModule extends MenuModule {
         });
     }
 
+    autoNextMenu() {
+        //  The wait screen owns the transition back to the settings menu.
+    }
+
     leave() {
         this.leaving = true;
         if (this.waitScreen && !this.waitScreen.finished) {

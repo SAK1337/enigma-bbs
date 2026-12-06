@@ -4,6 +4,8 @@ const { strict: assert } = require('assert');
 const { EventEmitter } = require('events');
 
 const { Errors } = require('../core/enig_error');
+const { MenuModule } = require('../core/menu_module');
+const UserWorldIdWaitModule = require('../core/user_world_id_wait').getModule;
 const { WorldIdWaitScreen } = require('../core/world_id_wait_screen');
 const { VirtualScreen } = require('./helpers/virtual_screen');
 
@@ -17,7 +19,14 @@ describe('World ID wait screen', () => {
         client.term = {
             termWidth: options.width || 80,
             termHeight: options.height || 25,
+            rawWriteCount: 0,
+            writtenText: '',
             rawWrite(data) {
+                ++this.rawWriteCount;
+                virtualScreen.write(data);
+            },
+            write(data) {
+                this.writtenText += data;
                 virtualScreen.write(data);
             },
         };
@@ -92,6 +101,13 @@ describe('World ID wait screen', () => {
         assert.equal(h.intervals.size, 0);
     });
 
+    it('sends QR art through the terminal text encoder', () => {
+        const h = harness();
+        assert.match(h.client.term.writtenText, /[▀▄█]/);
+        assert.equal(h.client.term.rawWriteCount, 0);
+        h.screen.cancel();
+    });
+
     it('omits a QR code that does not fit', () => {
         const h = harness({ longAddress: true, width: 40, height: 12 });
         assert.equal(h.screen.qrDrawn, false);
@@ -132,5 +148,26 @@ describe('World ID wait screen', () => {
         assert.equal(h.client.idleRestoreCount, 1);
         assert.equal(h.client.listenerCount('key press'), 0);
         assert.equal(h.intervals.size, 0);
+    });
+
+    it('does not auto-next a formless wait menu', () => {
+        const context = {
+            menuConfig: { runtime: { autoNext: true } },
+            prevMenuCount: 0,
+            haveNext: () => false,
+            hasNextTimeout: () => false,
+            prevMenu() {
+                ++this.prevMenuCount;
+            },
+        };
+        MenuModule.prototype.autoNextMenu.call(context, () => {});
+        assert.equal(context.prevMenuCount, 1, 'the base menu would leave');
+
+        UserWorldIdWaitModule.prototype.autoNextMenu.call(context, () => {});
+        assert.equal(context.prevMenuCount, 1);
+        assert.notEqual(
+            UserWorldIdWaitModule.prototype.autoNextMenu,
+            MenuModule.prototype.autoNextMenu
+        );
     });
 });

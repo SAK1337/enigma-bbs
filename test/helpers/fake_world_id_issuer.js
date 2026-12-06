@@ -67,6 +67,21 @@ class FakeWorldIdIssuer {
         );
     }
 
+    signRawToken(claims, options = {}) {
+        const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+        const input = `${encode({
+            alg: 'RS256',
+            typ: 'JWT',
+            kid: options.kid || this.kid,
+        })}.${encode(claims)}`;
+        const signature = crypto.sign(
+            'RSA-SHA256',
+            Buffer.from(input),
+            options.privateKey || this.privateKey
+        );
+        return `${input}.${signature.toString('base64url')}`;
+    }
+
     rotateKey() {
         this._replaceKey();
     }

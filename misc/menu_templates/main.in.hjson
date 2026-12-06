@@ -1013,6 +1013,8 @@
                         }
                         ET2: {
                             argName: password
+                            password: true
+                            maxLength: @config:users.passwordMax
                         }
                         TL3: {
                             argName: statusText

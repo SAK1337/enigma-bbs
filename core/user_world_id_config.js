@@ -7,11 +7,10 @@ const _ = require('lodash');
 const iconv = require('iconv-lite');
 
 const { MenuModule } = require('./menu_module');
-const Config = require('./config').get;
 const User = require('./user');
 const UserProps = require('./user_property');
 const UserExternalIdentity = require('./user_external_identity');
-const { WorldIdClient } = require('./world_id');
+const { getWorldIdClient } = require('./world_id');
 const WorldIdVerification = require('./world_id_verification');
 
 exports.moduleInfo = {
@@ -27,9 +26,10 @@ exports.getModule = class UserWorldIdConfigModule extends MenuModule {
     constructor(options) {
         super(options);
         this.setConfigWithExtraArgs(options);
-        this.worldIdConfig = Config().users.worldId;
-        this.worldIdClient =
-            options.extraArgs?.worldIdClient || new WorldIdClient(this.worldIdConfig);
+        this.worldIdClient = options.extraArgs?.worldIdClient || getWorldIdClient();
+        Object.defineProperty(this, 'worldIdConfig', {
+            get: () => this.worldIdClient.config,
+        });
         this.menuMethods = {
             startVerification: (formData, extraArgs, cb) => this.startVerification(cb),
             removeVerification: (formData, extraArgs, cb) =>
@@ -59,7 +59,7 @@ exports.getModule = class UserWorldIdConfigModule extends MenuModule {
                         ),
                     callback => this.updateStatus(callback),
                 ],
-                cb
+                err => cb(err)
             );
         });
     }
@@ -137,31 +137,87 @@ exports.getModule = class UserWorldIdConfigModule extends MenuModule {
     }
 
     removeVerification(formData, cb) {
-        this.passwordMatches(_.get(formData, 'value.password', ''), (err, matches) => {
-            if (err) {
-                return cb(err);
+        this.checkAccountLock((lockErr, locked) => {
+            if (lockErr) {
+                return cb(lockErr);
             }
-            if (!matches) {
-                return this.client.user.processFailedLogin(
-                    this.client.user.userId,
-                    () => {
-                        return this.displayDetails(
-                            'Incorrect password; verification was not removed.',
-                            cb
-                        );
-                    }
+            if (locked) {
+                return this.endLockedSession(cb);
+            }
+            const password = _.get(formData, 'value.password', '');
+            if (!password) {
+                return this.displayDetails(
+                    'Enter your password; verification was not removed.',
+                    cb
                 );
             }
-            this.removeVerifiedIdentity((removeErr, removed) => {
-                if (removeErr) {
-                    return cb(removeErr);
+            this.getIdentityForUser((identityErr, identity) => {
+                if (identityErr) {
+                    return cb(identityErr);
                 }
-                const message = removed
-                    ? 'World ID verification removed.'
-                    : 'There is no World ID verification to remove.';
-                return this.displayDetails(message, cb);
+                if (!identity) {
+                    return this.displayDetails(
+                        'There is no World ID verification to remove.',
+                        cb
+                    );
+                }
+                this.passwordMatches(password, (err, matches) => {
+                    if (err) {
+                        return cb(err);
+                    }
+                    if (!matches) {
+                        return this.client.user.processFailedLogin(
+                            this.client.user.userId,
+                            persistErr => {
+                                if (persistErr) {
+                                    return cb(persistErr);
+                                }
+                                this.checkAccountLock((nowLockErr, nowLocked) => {
+                                    if (nowLockErr) {
+                                        return cb(nowLockErr);
+                                    }
+                                    if (nowLocked) {
+                                        return this.endLockedSession(cb);
+                                    }
+                                    return this.displayDetails(
+                                        'Incorrect password; verification was not removed.',
+                                        cb
+                                    );
+                                });
+                            }
+                        );
+                    }
+                    this.removeVerifiedIdentity((removeErr, removed) => {
+                        if (removeErr) {
+                            return cb(removeErr);
+                        }
+                        const message = removed
+                            ? 'World ID verification removed.'
+                            : 'There is no World ID verification to remove.';
+                        return this.displayDetails(message, cb);
+                    });
+                });
             });
         });
+    }
+
+    checkAccountLock(cb) {
+        const fresh = User.refreshLockProperties(
+            this.client.user.userId,
+            this.client.user.properties
+        );
+        if (fresh instanceof Error) {
+            return cb(fresh);
+        }
+        return cb(
+            null,
+            User.LockState.InForce === User.getLockState(this.client.user.properties)
+        );
+    }
+
+    endLockedSession(cb) {
+        this.client.end();
+        return cb(null);
     }
 
     removeVerifiedIdentity(cb) {

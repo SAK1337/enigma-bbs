@@ -7,6 +7,7 @@ const querystring = require('querystring');
 const jwt = require('jsonwebtoken');
 
 const { Errors, ErrorReasons } = require('./enig_error');
+const Config = require('./config');
 const Log = require('./logger').log;
 
 const ACR_PREFIX = 'https://world.org/oidc/acr/';
@@ -20,7 +21,17 @@ const KEY_REFETCH_MS = 60000;
 
 exports.ACR_PREFIX = ACR_PREFIX;
 exports.WorldIdClient = WorldIdClient;
+exports.getWorldIdClient = getWorldIdClient;
 exports.requestJson = requestJson;
+
+let sharedWorldIdClient;
+
+function getWorldIdClient() {
+    if (!sharedWorldIdClient) {
+        sharedWorldIdClient = new WorldIdClient(() => Config.get().users?.worldId || {});
+    }
+    return sharedWorldIdClient;
+}
 
 function requestJson(url, options, cb) {
     let target;
@@ -108,18 +119,25 @@ function requestJson(url, options, cb) {
 }
 
 function WorldIdClient(config, options = {}) {
-    this.config = config;
+    this.configProvider = 'function' === typeof config ? config : () => config;
     this.request = options.request || requestJson;
     this.now = options.now || Date.now;
     this.setTimeout = options.setTimeout || setTimeout;
     this.clearTimeout = options.clearTimeout || clearTimeout;
     this.log = options.log || Log;
     this.discovery = null;
+    this.discoveryIssuer = null;
     this.keys = null;
     this.lastKeyFetch = 0;
     this.startTimes = new Map();
     this.boardRetryAfter = 0;
 }
+
+Object.defineProperty(WorldIdClient.prototype, 'config', {
+    get() {
+        return this.configProvider();
+    },
+});
 
 WorldIdClient.prototype.isEnabled = function () {
     return !!(
@@ -155,10 +173,10 @@ WorldIdClient.prototype._request = function (url, options, cb) {
 };
 
 WorldIdClient.prototype.getDiscovery = function (cb) {
-    if (this.discovery) {
+    const issuer = this.config.issuer.replace(/\/+$/, '');
+    if (this.discovery && this.discoveryIssuer === issuer) {
         return cb(null, this.discovery);
     }
-    const issuer = this.config.issuer.replace(/\/+$/, '');
     this._request(
         `${issuer}/.well-known/openid-configuration`,
         { method: 'GET' },
@@ -169,10 +187,15 @@ WorldIdClient.prototype.getDiscovery = function (cb) {
             if (!this._successful(response) || !response.body) {
                 return cb(this._httpError(response));
             }
-            if (response.body.issuer !== this.config.issuer.replace(/\/+$/, '')) {
+            if (response.body.issuer !== issuer) {
                 return cb(Errors.Invalid('World ID discovery issuer mismatch'));
             }
+            if (this.discoveryIssuer !== issuer) {
+                this.keys = null;
+                this.lastKeyFetch = 0;
+            }
             this.discovery = response.body;
+            this.discoveryIssuer = issuer;
             return cb(null, this.discovery);
         }
     );
@@ -198,7 +221,6 @@ WorldIdClient.prototype._getKey = function (discovery, kid, force, cb) {
         return cb(Errors.Invalid('World ID signing key is not known'));
     }
 
-    this.lastKeyFetch = this.now();
     this._request(discovery.jwks_uri, { method: 'GET' }, (err, response) => {
         if (err) {
             return cb(err);
@@ -206,6 +228,7 @@ WorldIdClient.prototype._getKey = function (discovery, kid, force, cb) {
         if (!this._successful(response) || !Array.isArray(response.body?.keys)) {
             return cb(this._httpError(response));
         }
+        this.lastKeyFetch = this.now();
         this.keys = response.body.keys;
         const key = this.keys.find(candidate => candidate.kid === kid);
         if (!key) {
@@ -332,14 +355,15 @@ WorldIdClient.prototype.start = function (accountId, cb) {
     });
 };
 
-WorldIdClient.prototype._retryAfterMs = function (headers = {}) {
-    const value = headers['retry-after'] || headers['Retry-After'] || '60';
+WorldIdClient.prototype._retryAfterMs = function (headers = {}, fallbackMs = 60000) {
+    const value =
+        headers['retry-after'] || headers['Retry-After'] || String(fallbackMs / 1000);
     const seconds = Number(value);
     if (Number.isFinite(seconds) && seconds >= 0) {
         return seconds * 1000;
     }
     const date = Date.parse(value);
-    return Number.isFinite(date) ? Math.max(0, date - this.now()) : 60000;
+    return Number.isFinite(date) ? Math.max(0, date - this.now()) : fallbackMs;
 };
 
 WorldIdClient.prototype._startLimitError = function (retryAfter) {
@@ -368,11 +392,11 @@ WorldIdClient.prototype.poll = function (flow, cb) {
         return cb(err, identity);
     };
 
-    const schedule = () => {
+    const schedule = (retryDelayMs = interval * 1000) => {
         if (cancelled || finished) {
             return;
         }
-        timer = this.setTimeout(pollOnce, interval * 1000);
+        timer = this.setTimeout(pollOnce, Math.max(interval * 1000, retryDelayMs));
     };
 
     const pollOnce = () => {
@@ -385,7 +409,7 @@ WorldIdClient.prototype.poll = function (flow, cb) {
         }
         this.getDiscovery((err, discovery) => {
             if (err) {
-                return finish(err);
+                return schedule();
             }
             const form = {
                 grant_type: DEVICE_GRANT_TYPE,
@@ -400,8 +424,18 @@ WorldIdClient.prototype.poll = function (flow, cb) {
                     if (cancelled || finished) {
                         return;
                     }
+                    if (this.now() >= flow.expiresAt) {
+                        return finish(
+                            Errors.Expired('World ID verification code expired')
+                        );
+                    }
                     if (requestErr) {
-                        return finish(requestErr);
+                        return schedule();
+                    }
+                    if (429 === response.statusCode || response.statusCode >= 500) {
+                        return schedule(
+                            this._retryAfterMs(response.headers, interval * 1000)
+                        );
                     }
                     if (400 === response.statusCode) {
                         const oauthError = response.body?.error;
@@ -475,6 +509,9 @@ WorldIdClient.prototype.validateToken = function (token, policy, cb) {
     }
     if (!decoded?.header?.kid || 'RS256' !== decoded.header.alg) {
         return cb(Errors.Invalid('World ID token has an unexpected signing algorithm'));
+    }
+    if (!Number.isFinite(decoded.payload?.exp)) {
+        return cb(Errors.AccessDenied('World ID token has no valid expiry'));
     }
 
     this.getDiscovery((err, discovery) => {

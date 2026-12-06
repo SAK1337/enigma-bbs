@@ -40,6 +40,12 @@ describe('World ID menu template', () => {
         assert.equal(command.action[1].action, '@menu:userWorldIdSecConnRequired');
     });
 
+    it('masks and bounds the removal password like other password fields', () => {
+        const password = template.menus.userWorldIdConfig.form[0].mci.ET2;
+        assert.equal(password.password, true);
+        assert.equal(password.maxLength, '@config:users.passwordMax');
+    });
+
     it('resolves every new menu module', () => {
         ['userWorldIdConfig', 'userWorldIdWait', 'userWorldIdShowDetails'].forEach(
             menuName => {
