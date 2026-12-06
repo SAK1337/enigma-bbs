@@ -42,4 +42,11 @@ describe('World ID default theme', () => {
         assert.equal(actionView.height, items.length);
         assert.ok(actionView.width >= Math.max(...items.map(item => item.length)));
     });
+
+    it('uses only the themed pause on the secure-connection notice', () => {
+        const menu = menuTemplate.menus.userWorldIdSecConnRequired;
+        const art = fs.readFileSync(path.join(themeDir, `${menu.art}.ans`), 'utf8');
+        assert.equal(menu.config.pause, true);
+        assert.equal(/press any key/i.test(art), false);
+    });
 });

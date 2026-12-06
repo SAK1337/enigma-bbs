@@ -1035,6 +1035,9 @@ exports.MenuModule = class MenuModule extends PluginModule {
             const data = iconvDecode(nameOrData, options.encoding || 'cp437');
             return theme.displayPreparedArt(options, { data }, (err, artData) => {
                 if (cb) {
+                    if (artData) {
+                        artData.height = artData.extraInfo.height;
+                    }
                     return cb(err, artData);
                 }
             });
