@@ -94,6 +94,12 @@ describe('oputil user external identities', function () {
                         telnet: { enabled: false },
                         ssh: { enabled: false },
                     },
+                    users: {
+                        worldId: {
+                            issuer: ISSUER,
+                            verifiedGroup: 'humans',
+                        },
+                    },
                 })
             );
 
@@ -109,6 +115,10 @@ describe('oputil user external identities', function () {
                         (issuer, subject, user_id, assurance, linked_at)
                     VALUES (?, ?, ?, ?, ?);`
                 ).run(ISSUER, SUBJECT, userId, 'orb', LINKED_AT);
+                db.prepare(
+                    `INSERT INTO user_group_member (group_name, user_id)
+                    VALUES ('humans', ?);`
+                ).run(userId);
             });
         });
 
@@ -137,6 +147,8 @@ describe('oputil user external identities', function () {
             withUserDb(root, db => {
                 const links = db.prepare(`SELECT * FROM user_external_identity;`).all();
                 assert.deepEqual(links, []);
+                const groups = db.prepare(`SELECT * FROM user_group_member;`).all();
+                assert.deepEqual(groups, []);
             });
         });
 

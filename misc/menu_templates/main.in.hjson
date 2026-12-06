@@ -201,6 +201,18 @@
                     ]
                 }
                 {
+                    value: { command: "WORLD" }
+                    action: [
+                        {
+                            acs: SC
+                            action: @menu:userWorldIdConfig
+                        }
+                        {
+                            action: @menu:userWorldIdSecConnRequired
+                        }
+                    ]
+                }
+                {
                     value: { command: "SSH" }
                     action: [
                         {
@@ -975,6 +987,83 @@
 
         userTwoFactorAuthOTPConfigShowDetails: {
             desc: 2FA/OTP Details
+            module: show_art
+            config: {
+                pause: true
+                method: extraArgs
+            }
+        }
+
+        userWorldIdConfig: {
+            desc: World ID Verification
+            module: user_world_id_config
+            art: WORLDIDCFG
+            form: {
+                0: {
+                    mci: {
+                        VM1: {
+                            argName: action
+                            focus: true
+                            items: [
+                                "verify with World ID"
+                                "remove verification"
+                                "cancel"
+                            ]
+                            submit: true
+                        }
+                        ET2: {
+                            argName: password
+                            password: true
+                            maxLength: @config:users.passwordMax
+                        }
+                        TL3: {
+                            argName: statusText
+                            focus: false
+                        }
+                    }
+
+                    submit: {
+                        *: [
+                            {
+                                value: { action: 0 }
+                                action: @method:startVerification
+                            }
+                            {
+                                value: { action: 1 }
+                                action: @method:removeVerification
+                            }
+                            {
+                                value: { action: 2 }
+                                action: @systemMethod:prevMenu
+                            }
+                        ]
+                    }
+
+                    actionKeys: @reference:common.escToPrev
+                }
+            }
+        }
+
+        userWorldIdWait: {
+            desc: Waiting for World ID
+            module: user_world_id_wait
+            art: WORLDIDWAIT
+            config: {
+                interrupt: never
+            }
+        }
+
+        userWorldIdSecConnRequired: {
+            desc: Secure Connection Required
+            art: WORLDIDSECREQ
+            config: {
+                cls: true
+                pause: true
+            }
+        }
+
+        userWorldIdShowDetails: {
+            desc: World ID Details
             module: show_art
             config: {
                 pause: true

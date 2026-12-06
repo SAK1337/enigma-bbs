@@ -167,3 +167,44 @@ login: {
     // ...
 }
 ```
+
+## World ID verification
+
+World ID verification lets a logged-in user prove that their account belongs to a verified person. A successful verification links the World identity to the account and adds the account to a group, which you can use in [ACS](acs.md) rules such as `GM[humans]`. Verification does not change how the user logs in.
+
+The feature is disabled by default. To enable it, register an OpenID Connect client in [World's portal](https://auth.world.org/portal), then configure the client in `config.hjson`:
+
+```hjson
+users: {
+    worldId: {
+        enabled: true
+        issuer: "https://auth.world.org"
+        clientId: "your-client-id"
+        clientSecret: "@environment:WORLD_ID_CLIENT_SECRET"
+        clientAuthMethod: client_secret_basic
+        acceptedClasses: [ "orb", "orb-face" ]
+        verifiedGroup: humans
+        startLimit: {
+            windowMs: 600000
+            maxRequests: 3
+        }
+    }
+}
+```
+
+Registration requires an eligible Google account and may not be available for every account or environment. Register an HTTPS redirect URI even though the terminal flow does not use redirects, and choose either `client_secret_basic` or `client_secret_post`: the authentication method cannot be changed after registration. The client secret can use the `@environment:` or `@file:` directives described above. For testing, use the sandbox issuer `https://sandbox.auth.world.org` with a client registered for that environment.
+
+`acceptedClasses` controls which World assurance classes can verify an account:
+
+* `orb`: Orb verification, or an eligible passkey on an Orb-verified account.
+* `orb-face`: Orb verification with a fresh face check.
+* `selfie`: Selfie Check, or an eligible passkey on a Selfie-Check-verified account.
+* `selfie-face`: Selfie Check with a fresh face check.
+
+Only the two Orb classes are accepted by default. World states that Selfie Check does not provide a strict one-person-one-account guarantee, so do not accept `selfie` or `selfie-face` where that guarantee matters.
+
+`verifiedGroup` is granted when the identity is linked and removed whenever that link is removed. `startLimit` limits each account to `maxRequests` verification starts per `windowMs`; a board-wide delay is also observed when World returns HTTP 429 with `Retry-After`.
+
+The **Verify with World ID** main-menu command is available only over a secure connection. The screen displays a short code and an address to open on the user's phone, with a QR code when the terminal is large enough. Users should approve only a code they started themselves. Removing verification from the same screen requires the account password again; a wrong password counts toward the failed-login lock.
+
+New installations receive the menu entries automatically. Existing boards must copy the World ID command and menus from `misc/menu_templates/main.in.hjson` into their own menu configuration, as described in [Upgrading](../admin/upgrading.md).

@@ -4,6 +4,7 @@ const { strict: assert } = require('assert');
 
 const { paginate } = require('../core/art.js');
 const configModule = require('../core/config.js');
+const { VirtualScreen } = require('./helpers/virtual_screen');
 
 //  MenuModule requires a non-trivial config at construction time.
 const MENU_MODULE_CONFIG = {
@@ -439,5 +440,34 @@ describe('MenuModule initSequence pause placement', () => {
 
     it('keeps the pause on the last row of a 24-row terminal', () => {
         assert.equal(initPausedAt(24, 24).row, 24);
+    });
+});
+
+describe('show_art buffered art pause placement', () => {
+    it('keeps a dynamic message and its pause on separate rows', done => {
+        const m = makeMenuModule({ config: { pause: true } });
+        const ShowArtModule = require('../core/show_art.js').getModule;
+        const screen = new VirtualScreen(80, 25);
+        m.client.term.rawWrite = data => screen.write(data);
+        m.client.term.encode = text => Buffer.from(text);
+        m.mciReady = (mciData, cb) => cb(null);
+        m.pausePrompt = (position, cb) => {
+            m.optionalMoveToPosition(position);
+            screen.write('>> smash your keyboard <<');
+            cb(null);
+        };
+
+        ShowArtModule.prototype.displaySingleArtWithOptions.call(
+            m,
+            Buffer.from('World ID issuer returned HTTP 401\r\n'),
+            { pause: true },
+            err => {
+                assert.ifError(err);
+                const rows = screen.text();
+                assert.equal(rows[0].trim(), 'World ID issuer returned HTTP 401');
+                assert.equal(rows[1].trim(), '>> smash your keyboard <<');
+                done();
+            }
+        );
     });
 });

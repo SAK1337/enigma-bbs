@@ -24,6 +24,10 @@ Refer to [Upgrading](https://enigma-bbs.github.io/admin/upgrading/) for details 
 
 _Notes for changes merged since the last release. They apply when you upgrade to the next release, or now if you track `master`._
 
+* **World ID verification needs new menu entries on existing boards.** Nothing is enabled by default, and existing identity links and groups are unchanged.
+
+  **Action:** to offer the feature, copy the `WORLD` command in the main matrix menu and the `userWorldIdConfig`, `userWorldIdWait`, `userWorldIdSecConnRequired` and `userWorldIdShowDetails` menus from `misc/menu_templates/main.in.hjson` into your board's menu configuration. Copy `WORLDIDCFG.ans`, `WORLDIDWAIT.ans` and `WORLDIDSECREQ.ans` and the corresponding menu customizations from `art/themes/luciano_blocktronics/` into custom themes that need them. Then register a client with World and configure `users.worldId` as described in [Security](https://enigma-bbs.github.io/configuration/security/#world-id-verification); set `enabled: true` only after supplying the issuer and client credentials. The `WORLD` command is available only over a secure connection.
+
 * **The SSH identification string changed** ([#1193](https://github.com/NuSkooler/enigma-bbs/issues/1193)), from `SSH-2.0-enigma-bbs-<version>-srv` to `SSH-2.0-ENiGMA_BBS_<version>`, so that strict clients such as SyncTERM can connect. Nothing to do unless something of yours matches the old string, such as a fail2ban filter, a monitoring check or a firewall rule: update it to the new one. A pre-release reads `SSH-2.0-ENiGMA_BBS_0.7.0_rc.1`.
 
 * **Docker: `:latest` becomes the latest release, and `master` moves to `:edge`** ([#1197](https://github.com/NuSkooler/enigma-bbs/issues/1197)). Until now every push to `master` was published as `enigmabbs/enigma-bbs:latest`, the only tag.

@@ -891,8 +891,19 @@ function removeSSHKey(user) {
 function removeIdentity(user) {
     const issuer = argv._[argv._.length - 1].toString();
     const UserExternalIdentity = require('../user_external_identity');
+    const worldIdConfig = require('../config').get().users.worldId;
+    const isWorldId =
+        worldIdConfig && issuer === worldIdConfig.issuer.replace(/\/+$/, '');
+    const remove = isWorldId
+        ? cb =>
+              require('../world_id_verification').removeVerifiedIdentity(
+                  user,
+                  worldIdConfig,
+                  cb
+              )
+        : cb => UserExternalIdentity.unlinkIdentity(user.userId, issuer, cb);
 
-    UserExternalIdentity.unlinkIdentity(user.userId, issuer, (err, removed) => {
+    remove((err, removed) => {
         if (err) {
             process.exitCode = ExitCodes.ERROR;
             return console.error(err.message);

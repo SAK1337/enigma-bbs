@@ -171,6 +171,20 @@ module.exports = () => {
             },
             unlockAtEmailPwReset: true, //  if true, password reset via email will unlock locked accounts
 
+            worldId: {
+                enabled: false,
+                issuer: 'https://auth.world.org',
+                clientId: '',
+                clientSecret: '',
+                clientAuthMethod: 'client_secret_basic',
+                acceptedClasses: ['orb', 'orb-face'],
+                verifiedGroup: 'humans',
+                startLimit: {
+                    windowMs: 600000,
+                    maxRequests: 3,
+                },
+            },
+
             twoFactorAuth: {
                 method: 'googleAuth',
 

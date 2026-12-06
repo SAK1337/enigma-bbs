@@ -322,6 +322,73 @@
                     "type": "boolean",
                     "default": true
                 },
+                "worldId": {
+                    "type": "object",
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "issuer": {
+                            "type": "string",
+                            "default": "https://auth.world.org"
+                        },
+                        "clientId": {
+                            "description": "Client identifier registered with the World ID OpenID Connect issuer.",
+                            "type": "string",
+                            "default": ""
+                        },
+                        "clientSecret": {
+                            "description": "Secret for the registered World ID OpenID Connect client.",
+                            "type": "string",
+                            "default": ""
+                        },
+                        "clientAuthMethod": {
+                            "description": "Client authentication method fixed when the World ID client was registered.",
+                            "type": "string",
+                            "enum": [
+                                "client_secret_basic",
+                                "client_secret_post"
+                            ],
+                            "default": "client_secret_basic"
+                        },
+                        "acceptedClasses": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "default": [
+                                "orb",
+                                "orb-face"
+                            ]
+                        },
+                        "verifiedGroup": {
+                            "type": "string",
+                            "default": "humans"
+                        },
+                        "startLimit": {
+                            "type": "object",
+                            "properties": {
+                                "windowMs": {
+                                    "type": "number",
+                                    "default": 600000
+                                },
+                                "maxRequests": {
+                                    "type": "number",
+                                    "default": 3
+                                }
+                            },
+                            "patternProperties": {
+                                "^_": true
+                            },
+                            "additionalProperties": false
+                        }
+                    },
+                    "patternProperties": {
+                        "^_": true
+                    },
+                    "additionalProperties": false
+                },
                 "twoFactorAuth": {
                     "type": "object",
                     "properties": {
