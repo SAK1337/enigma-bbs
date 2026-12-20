@@ -44,3 +44,7 @@ research/
 .agents/skills/openspec*
 .agents/skills/.openspec-target
 .claude/skills/openspec*
+
+#  per-developer mise settings (see mise.toml)
+mise.local.toml
+.mise.local.toml

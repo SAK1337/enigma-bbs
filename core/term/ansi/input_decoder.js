@@ -44,6 +44,8 @@
 //      'key press', ch, key              a key; either may be undefined
 //      'cursor position report', [r, c]  CPR, before any home-position offset
 //      'device attributes', { termClient, version }    a DA reply we know
+//      'device attributes unknown', params   a DA reply naming no terminal
+//                                        we know (an xterm's ESC [ ? 64 ; ... c)
 //      'cterm capability response', { id, value }      CSI = Ps ; Pv n
 //      'cterm device attributes', caps   a CTDA reply, parsed
 //      'rip version', reply              the RIPscrip version reply, e.g.
@@ -231,10 +233,11 @@ function getKeyComponentsFromCode(code) {
 }
 
 function decode(data, host, emit) {
-    //  create a uniform format that can be parsed below
+    //  create a uniform format that can be parsed below. A lone byte above
+    //  0x7F is a meta key: ESC + (byte - 128). |data| itself is left as it
+    //  is: the same Buffer goes on to every other 'data' listener (a door).
     if (data[0] > 127 && undefined === data[1]) {
-        data[0] -= 128;
-        data = '\u001b' + data.toString('utf-8');
+        data = '\u001b' + String.fromCharCode(data[0] - 128);
     } else {
         data = data.toString('utf-8');
     }
@@ -276,6 +279,8 @@ function decode(data, host, emit) {
             const identified = getTermClientFromDeviceAttr(parts[1]);
             if (identified) {
                 emit('device attributes', identified);
+            } else {
+                emit('device attributes unknown', parts[1]);
             }
         } else if ((parts = RE_CTERM_CAP_RESPONSE_ANYWHERE.exec(s))) {
             emit('cterm capability response', {
