@@ -19,8 +19,9 @@ const { InterruptType } = UserInterruptQueue;
 const { getConnectionByUserId } = require('./client_connections.js');
 const UserProps = require('./user_property.js');
 const { Errors, ErrorReasons } = require('./enig_error.js');
-const { getThemeArt } = require('./theme.js');
+const Theme = require('./theme.js'); //  getThemeArt() looked up when called
 const { pipeToAnsi, stripMciColorCodes } = require('./color_codes.js');
+const { stripTerminalControls } = require('./string_util.js');
 const stringFormat = require('./string_format.js');
 const StatLog = require('./stat_log.js');
 const Log = require('./logger.js').log;
@@ -49,6 +50,9 @@ const FORMAT_VAR_KEYS = [
 //  String.prototype.replace() resets lastIndex before each call, so a
 //  module-level regex with the /g flag is safe to reuse across invocations.
 const FORMAT_VAR_RE = new RegExp(`{(${FORMAT_VAR_KEYS.join('|')})([^}]*)}`, 'g');
+
+//  What a theme may override per tier; see getThemedMatchDetails()
+const THEME_OVERRIDE_FIELDS = ['title', 'text', 'globalText', 'dateTimeFormat'];
 
 exports.getAchievementsEarnedByUser = getAchievementsEarnedByUser;
 
@@ -290,38 +294,59 @@ class Achievements {
     }
 
     loadAchievementHitCount(user, achievementTag, field, cb) {
+        //
+        //  |match| is VARCHAR and record() stores it as text ('7'). A JS number
+        //  is bound as REAL, which the column's TEXT affinity turns into '7.0',
+        //  so binding |field| as it comes never matched an earned tier.
+        //
+        //  |cb| is called outside the try: an exception thrown further down the
+        //  (synchronous) chain it starts would otherwise be caught here and
+        //  passed to the same callback a second time.
+        //
+        let row;
         try {
-            const row = UserDb.prepare(
+            row = UserDb.prepare(
                 `SELECT COUNT() AS count
                 FROM user_achievement
                 WHERE user_id = ? AND achievement_tag = ? AND match = ?;`
-            ).get(user.userId, achievementTag, field);
-            return cb(null, row ? row.count : 0);
+            ).get(user.userId, achievementTag, String(field));
         } catch (err) {
             return cb(err);
         }
+        return cb(null, row ? row.count : 0);
     }
 
     //  Returns a Set of already-earned match values (integers) for a given
     //  user/achievementTag pair — one query instead of N per retroactive tier.
     loadEarnedMatchFields(user, achievementTag, cb) {
+        //  |cb| outside the try, as in loadAchievementHitCount()
+        let rows;
         try {
-            const rows = UserDb.prepare(
+            rows = UserDb.prepare(
                 `SELECT match FROM user_achievement
                 WHERE user_id = ? AND achievement_tag = ?;`
             ).all(user.userId, achievementTag);
-            return cb(null, new Set(rows.map(r => parseInt(r.match))));
         } catch (err) {
             return cb(err);
         }
+        return cb(null, new Set(rows.map(r => parseInt(r.match))));
     }
 
     record(info, localInterruptItem, cb) {
         const cleanTitle = stripMciColorCodes(localInterruptItem.title);
         const cleanText = stripMciColorCodes(localInterruptItem.achievText);
 
+        //
+        //  The session's user when there is one, so its in-memory totals move
+        //  with the stored ones; otherwise the user the stat event was for. A
+        //  stat can change after its caller has gone -- a door's run time is
+        //  counted as the door exits, which may be on dropped carrier -- and
+        //  that achievement is still earned. See getConnectionForAchievement().
+        //
+        const user = info.client ? info.client.user : info.user;
+
         const recordData = [
-            info.client.user.userId,
+            user.userId,
             info.achievementTag,
             getISOTimestampString(info.timestamp),
             coerceToText(info.matchField),
@@ -348,9 +373,9 @@ class Achievements {
             return cb(err);
         }
 
-        StatLog.incrementUserStat(info.client.user, UserProps.AchievementTotalCount, 1);
+        StatLog.incrementUserStat(user, UserProps.AchievementTotalCount, 1);
         StatLog.incrementUserStat(
-            info.client.user,
+            user,
             UserProps.AchievementTotalPoints,
             info.details.points
         );
@@ -370,7 +395,7 @@ class Achievements {
             {
                 userName: info.user.username,
                 userId: info.user.userId,
-                nodeId: info.client.node,
+                nodeId: _.get(info, 'client.node'),
                 achievementTag: info.achievementTag,
                 points: info.details.points,
                 title: cleanTitle,
@@ -379,7 +404,7 @@ class Achievements {
         );
 
         events.emit(Events.getSystemEvents().UserAchievementEarned, {
-            user: info.client.user,
+            user,
             achievementTag: info.achievementTag,
             points: info.details.points,
             title: cleanTitle,
@@ -390,10 +415,13 @@ class Achievements {
     }
 
     display(info, interruptItems, cb) {
-        if (interruptItems.local) {
+        //  nobody to show it to when the earner has already gone
+        if (interruptItems.local && info.client) {
             UserInterruptQueue.queue(interruptItems.local, { clients: info.client });
         }
 
+        //  everyone else online still hears of it, as they would have a moment
+        //  earlier; |omit| of nothing omits nobody
         if (interruptItems.global) {
             UserInterruptQueue.queue(interruptItems.global, { omit: info.client });
         }
@@ -510,16 +538,11 @@ class Achievements {
                                     );
                                 },
                                 callback => {
-                                    const client = getConnectionByUserId(
-                                        userStatEvent.user.userId
+                                    //  null when the caller has already gone
+                                    const client = this.getConnectionForAchievement(
+                                        userStatEvent,
+                                        achievementTag
                                     );
-                                    if (!client) {
-                                        return callback(
-                                            Errors.UnexpectedState(
-                                                'Failed to get client for user ID'
-                                            )
-                                        );
-                                    }
 
                                     const info = {
                                         achievementTag,
@@ -620,8 +643,17 @@ class Achievements {
                             ],
                             err => {
                                 if (err && ErrorReasons.TooMany !== err.reasonCode) {
+                                    //  identifiers only: keep account secrets out of the log
                                     Log.warn(
-                                        { error: err.message, userStatEvent },
+                                        {
+                                            error: err.message,
+                                            userId: userStatEvent.user?.userId,
+                                            username: userStatEvent.user?.username,
+                                            statName: userStatEvent.statName,
+                                            statValue: userStatEvent.statValue,
+                                            statIncrementBy:
+                                                userStatEvent.statIncrementBy,
+                                        },
                                         'Error handling achievement for user stat event'
                                     );
                                 }
@@ -632,6 +664,30 @@ class Achievements {
                 );
             }
         );
+    }
+
+    //
+    //  The session of the user a stat event is for, or null if there is none.
+    //
+    //  None is normal, not an error: a stat can change after its caller has
+    //  disconnected. A door's run time is counted as the door exits, and that
+    //  is just as likely to be on dropped carrier as on a clean exit, so the
+    //  session is already gone. Such an achievement is recorded all the same,
+    //  with its points and its UserAchievementEarned event; only the pop-up,
+    //  which needs a session to be shown on, is left out, and its text is
+    //  formatted as it is for a session whose theme has no helpers, in the
+    //  achievements file's own words: there is no theme to override them.
+    //
+    getConnectionForAchievement(userStatEvent, achievementTag) {
+        const userId = _.get(userStatEvent, 'user.userId');
+        const client = getConnectionByUserId(userId) || null;
+        if (!client) {
+            Log.debug(
+                { userId, achievementTag, statName: userStatEvent.statName },
+                'No session for user; recording achievement without displaying it'
+            );
+        }
+        return client;
     }
 
     stopMonitoringUserStatEvents() {
@@ -647,7 +703,8 @@ class Achievements {
             userRealName: info.user.realName(false) || 'N/A',
             userLocation: info.user.properties[UserProps.Location] || 'N/A',
             userAffils: info.user.properties[UserProps.Affiliations] || 'N/A',
-            nodeId: info.client.node,
+            //  no node once the caller has gone; see getConnectionForAchievement()
+            nodeId: _.get(info, 'client.node', 'N/A'),
             title: info.details.title,
             points: info.details.points,
             achievedValue: info.achievedValue,
@@ -658,14 +715,76 @@ class Achievements {
         };
     }
 
+    //
+    //  The theme an achievement is shown in, or undefined with no session to
+    //  show it on: the user's theme, looked up as the login will apply it
+    //  when it has not yet (#1326), and so the same theme as the client's
+    //  once it has. See createAchievementInterruptItems().
+    //
+    getThemeFor(client) {
+        if (!client) {
+            return undefined;
+        }
+        return Theme.getUserTheme(client) || client.currentTheme;
+    }
+
+    //
+    //  |details| (a tier from achievements.hjson) with |theme|'s overrides
+    //  for it applied, from the theme's
+    //  customization.achievements.overrides.<tag>.match.<tier>: so a theme
+    //  can carry the words, and the way it writes dates, in its own language.
+    //
+    //  Only those: title, text, globalText and dateTimeFormat. Points are the
+    //  score and the same in every theme, art is already looked up in the
+    //  theme, and the rest stays the achievements file's. A globalText
+    //  override replaces an announcement the file has; it does not add one
+    //  where the file has none. A dateTimeFormat override beats the file's,
+    //  the tier's or the achievement's (see createAchievementInterruptItems()).
+    //  A value that is not a string, or is empty or only spaces, is ignored:
+    //  an override rewords a tier, it cannot blank its title or text, or
+    //  silence its announcement.
+    //
+    //  Tier keys are strings in HJSON; |matchField| is the number the tier
+    //  was parsed to, so the theme's key is the one achievements.hjson uses.
+    //
+    //  Returns |details| itself when nothing applies, else a copy: the
+    //  achievements file's own tier is never changed.
+    //
+    getThemedMatchDetails(details, theme, achievementTag, matchField) {
+        const overrides = _.get(theme, [
+            'achievements',
+            'overrides',
+            achievementTag,
+            'match',
+            String(matchField),
+        ]);
+        if (!_.isObject(overrides)) {
+            return details;
+        }
+
+        let themed = details;
+        THEME_OVERRIDE_FIELDS.forEach(field => {
+            const value = overrides[field];
+            if (!_.isString(value) || !value.trim()) {
+                return;
+            }
+            if ('globalText' === field && !details.globalText) {
+                return;
+            }
+            if (themed === details) {
+                themed = Object.assign({}, details);
+            }
+            themed[field] = value;
+        });
+        return themed;
+    }
+
     //  |formatObj| is optional; if provided it is reused instead of calling
     //  getFormatObject() again (avoids redundant property reads per display).
     getFormattedTextFor(info, textType, defaultSgr = '|07', formatObj = null) {
-        const themeDefaults = _.get(
-            info.client.currentTheme,
-            'achievements.defaults',
-            {}
-        );
+        //  createAchievementInterruptItems() has looked the theme up already
+        const theme = 'theme' in info ? info.theme : this.getThemeFor(info.client);
+        const themeDefaults = _.get(theme, 'achievements.defaults') || {};
         const textTypeSgr = themeDefaults[`${textType}SGR`] || defaultSgr;
 
         if (!formatObj) {
@@ -689,10 +808,48 @@ class Achievements {
     }
 
     createAchievementInterruptItems(info, cb) {
+        //
+        //  Login stats are recorded before the user's theme is applied
+        //  (completeLogin() runs ahead of applyLogin(), #1263), so an
+        //  achievement earned by logging in finds the client still on the
+        //  pre-login theme, or on the pre-theme placeholder, which has no
+        //  helpers. The format is the user's theme's, looked up as the login
+        //  will apply it (#1326), and the same theme as the client's once it
+        //  has. The board's format is the last resort, as it is for the theme
+        //  helper itself.
+        //
+        //  With no session at all (see getConnectionForAchievement()) there is
+        //  no theme to ask, and the board's format is used.
+        //
+        //  Everything else the theme gives an achievement comes from that
+        //  same theme: its colours and formats (achievements.defaults) and
+        //  the title, text and date format it overrides for this tier
+        //  (achievements.overrides, #1390).
+        //
+        //  The date format, most specific first: the tier's (the theme's
+        //  override for it, else the file's), the achievement's in the file,
+        //  then the theme's own. A theme overrides an achievement-wide format
+        //  tier by tier; there is no achievement-wide override.
+        //
+        //  The announcement to everyone else online (globalText) is built
+        //  here, once, and so in the earner's theme, as its globalFormat and
+        //  art always were; it is not rebuilt in each recipient's theme.
+        //
+        info.theme = this.getThemeFor(info.client);
+        info.details = this.getThemedMatchDetails(
+            info.details,
+            info.theme,
+            info.achievementTag,
+            info.matchField
+        );
+
+        const themeHelpers = _.get(info.theme, 'helpers');
         info.dateTimeFormat =
             info.details.dateTimeFormat ||
             info.achievement.data.dateTimeFormat ||
-            info.client.currentTheme.helpers.getDateTimeFormat();
+            (themeHelpers
+                ? themeHelpers.getDateTimeFormat()
+                : _.get(Config(), 'theme.dateTimeFormat.short') || 'MM/DD/YYYY h:mm a');
 
         //  Compute once; pass through to avoid redundant property reads.
         const formatObj = this.getFormatObject(info);
@@ -716,7 +873,8 @@ class Achievements {
                 _.get(info.details, `art.${name}`) ||
                 _.get(info.achievement, `data.art.${name}`) ||
                 _.get(this.config.get(), `art.${name}`);
-            if (!spec) {
+            //  art is the theme's, and there is no session to say which theme
+            if (!spec || !info.client) {
                 return callback(null);
             }
             const getArtOpts = {
@@ -724,7 +882,7 @@ class Achievements {
                 client: info.client,
                 random: false,
             };
-            getThemeArt(getArtOpts, (err, artInfo) => {
+            Theme.getThemeArt(getArtOpts, (err, artInfo) => {
                 //  ignore errors
                 return callback(artInfo ? artInfo.data : null);
             });
@@ -760,14 +918,16 @@ class Achievements {
                                         : InterruptType.Achievement,
                                 //  Who earned it: the ticker and log sinks format
                                 //  on this rather than re-parsing |text|. Reads
-                                //  info.user / info.client.node exactly as
-                                //  getFormatObject() does -- both are always set
-                                //  on this path, including retroactive tiers,
-                                //  which Object.assign from the same basicInfo.
+                                //  info.user / info.client.node as
+                                //  getFormatObject() does -- the user is always
+                                //  set on this path, including retroactive tiers,
+                                //  which Object.assign from the same basicInfo;
+                                //  the client is not once the caller has gone,
+                                //  and there is then no node.
                                 from: {
                                     userName: info.user.username,
                                     userId: info.user.userId,
-                                    nodeId: info.client.node,
+                                    nodeId: _.get(info, 'client.node'),
                                 },
                                 achievementTag: info.achievementTag,
                                 points: _.get(info, 'details.points', 0),
@@ -777,11 +937,8 @@ class Achievements {
                                 pause: true,
                             };
                             if (headerArt || footerArt) {
-                                const themeDefaults = _.get(
-                                    info.client.currentTheme,
-                                    'achievements.defaults',
-                                    {}
-                                );
+                                const themeDefaults =
+                                    _.get(info.theme, 'achievements.defaults') || {};
                                 const defaultContentsFormat = '{title}\r\n{message}';
                                 const contentsFormat =
                                     'global' === itemType
@@ -801,8 +958,10 @@ class Achievements {
                                     message: itemText,
                                 });
 
-                                const contents = pipeToAnsi(
-                                    stringFormat(contentsFormat, artFormatObj)
+                                //  the art is the theme's; the text carries
+                                //  user names and locations
+                                const contents = stripTerminalControls(
+                                    pipeToAnsi(stringFormat(contentsFormat, artFormatObj))
                                 );
 
                                 interruptItems[itemType].contents = `${
