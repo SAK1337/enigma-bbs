@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>%ACTION% - %BOARDNAME%</title>
+<style nonce="%NONCE%">
+    body { background: #000; color: #aaa; font: 16px/1.5 ui-monospace, Consolas, Menlo, monospace; margin: 0; }
+    main { max-width: 34rem; margin: 0 auto; padding: 1.5rem 1rem; }
+    h1 { color: #5ff; font-size: 1.25rem; }
+    dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem 1rem; border: 1px solid #0aa; padding: 1rem; }
+    dt { color: #0aa; }
+    dd { margin: 0; color: #fff; overflow-wrap: anywhere; }
+    .code { color: #ff5; font-weight: bold; letter-spacing: .1em; }
+    button, .button { display: block; box-sizing: border-box; width: 100%; margin: .75rem 0; padding: .75rem; border: 1px solid #5ff; background: #033; color: #fff; font: inherit; text-align: center; text-decoration: none; cursor: pointer; }
+    button:focus-visible, .button:focus-visible { outline: 3px solid #ff5; }
+    button:disabled { opacity: .5; cursor: default; }
+    #status { min-height: 1.5em; color: #ff5; }
+    #status.bad { color: #f77; }
+    #number { color: #5f5; font-size: 3rem; letter-spacing: .25em; margin: .5rem 0; }
+    [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+    <h1>%ACTION%</h1>
+    <dl>
+        <dt>Board</dt><dd>%BOARDNAME%</dd>
+        <dt>Handle</dt><dd>%USERNAME%</dd>
+        <dt>Node</dt><dd>%NODE%</dd>
+        <dt>Token</dt><dd>%TOKEN%</dd>
+        <dt>Code</dt><dd class="code">%CODE%</dd>
+    </dl>
+
+    <section id="ask">
+        <p>Go on only if your own terminal shows this code right now. If somebody sent you this link, close the page: signing would let them in as you.</p>
+        <div id="wallets"></div>
+        <div id="none" hidden>
+            <p>This browser has no wallet. Open this page in your wallet's own browser:</p>
+            <a class="button" id="metamask" href="%METAMASK_URL%" rel="noreferrer">Open in MetaMask</a>
+            <button type="button" id="copy" data-url="%URL%">Copy the address for another wallet</button>
+        </div>
+        <p>Signing is free. It is not a transaction and gives no access to what is in your wallet.</p>
+    </section>
+
+    <section id="signed" hidden>
+        <p>Signed. Type this number at your terminal:</p>
+        <p id="number"></p>
+        <p>Do not give it to anyone.</p>
+    </section>
+
+    <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script nonce="%NONCE%">
+(() => {
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const wallets = new Map();
+    let busy = false;
+
+    const say = (text, bad) => {
+        $('status').textContent = text;
+        $('status').className = bad ? 'bad' : '';
+    };
+
+    const post = async (what, body) => {
+        const response = await fetch(`${location.pathname}/${what}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        const answer = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(answer.error || 'The board did not answer. Try again.');
+        }
+        return answer;
+    };
+
+    const toHex = text =>
+        '0x' + Array.from(new TextEncoder().encode(text), b => b.toString(16).padStart(2, '0')).join('');
+
+    async function sign(provider, chooseAccount) {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        document.querySelectorAll('button').forEach(b => (b.disabled = true));
+        try {
+            say('Waiting for your wallet...');
+            if (chooseAccount) {
+                await provider.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] });
+            }
+            const [address] = await provider.request({ method: 'eth_requestAccounts' });
+            const { message } = await post('message', { address });
+            say('Read the message in your wallet, then sign it.');
+            const signature = await provider.request({ method: 'personal_sign', params: [toHex(message), address] });
+            say('Checking...');
+            const { number } = await post('sign', { address, signature });
+            $('number').textContent = number;
+            $('ask').hidden = true;
+            $('signed').hidden = false;
+            say('');
+        } catch (err) {
+            say(4001 === err.code ? 'You declined in the wallet.' : err.message || 'The wallet did not sign.', true);
+        } finally {
+            busy = false;
+            document.querySelectorAll('button').forEach(b => (b.disabled = false));
+        }
+    }
+
+    function addWallet(id, name, provider) {
+        if (wallets.has(id)) {
+            return;
+        }
+        wallets.set(id, provider);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = `Sign with ${name}`;
+        button.addEventListener('click', () => sign(provider, false));
+        const other = document.createElement('button');
+        other.type = 'button';
+        other.textContent = `Use another account in ${name}`;
+        other.addEventListener('click', () => sign(provider, true));
+        $('wallets').append(button, other);
+        $('none').hidden = true;
+    }
+
+    //  EIP-6963: every wallet in the browser announces itself
+    window.addEventListener('eip6963:announceProvider', event => {
+        const { info, provider } = event.detail || {};
+        if (info && provider) {
+            addWallet(info.uuid, String(info.name).slice(0, 40), provider);
+        }
+    });
+    window.dispatchEvent(new Event('eip6963:requestProvider'));
+    setTimeout(() => {
+        if (0 === wallets.size && window.ethereum) {
+            addWallet('injected', 'your wallet', window.ethereum);
+        }
+        $('none').hidden = wallets.size > 0;
+    }, 400);
+
+    $('copy').addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText($('copy').dataset.url);
+            say('Copied.');
+        } catch (err) {
+            say($('copy').dataset.url);
+        }
+    });
+})();
+</script>
+</body>
+</html>
