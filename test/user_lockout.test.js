@@ -203,7 +203,13 @@ describe('account lockout (users.failedLogin)', function () {
             warnings = [];
             const log = require(LogPath).log;
             savedWarn = log.warn;
-            log.warn = (fields, msg) => warnings.push({ fields, msg });
+            //  the log is shared: something an earlier test file left running
+            //  may write to it as well
+            log.warn = (fields, msg) => {
+                if ('A failed login stat event listener threw' === msg) {
+                    warnings.push({ fields, msg });
+                }
+            };
         });
 
         afterEach(() => {
