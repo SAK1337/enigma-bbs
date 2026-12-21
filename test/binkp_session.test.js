@@ -7,6 +7,7 @@ const path = require('path');
 const os = require('os');
 
 const { BinkpSession } = require('../core/binkp/session');
+const Log = require('../core/logger').log;
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -955,5 +956,67 @@ describe('BinkpSession — multi-batch (onBatchEnd)', () => {
         await runToEnd(clientSess, serverSess);
 
         await fsp.unlink(f.filePath).catch(() => {});
+    });
+});
+
+describe('BinkpSession — timeout', () => {
+    let warnings;
+    let savedWarn;
+
+    beforeEach(() => {
+        warnings = [];
+        savedWarn = Log.warn;
+        Log.warn = (fields, msg) => warnings.push(msg || fields);
+    });
+
+    afterEach(() => {
+        Log.warn = savedWarn;
+    });
+
+    const bySession = () => warnings.filter(w => /Session timeout|M_ERR/.test(w));
+
+    //  An answering session that has sent its banner, and its peer: a socket
+    //  that reads and says nothing.
+    async function quietPeer() {
+        const server = net.createServer();
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        const connected = waitFor(server, 'connection');
+        const peer = net.createConnection(server.address().port, '127.0.0.1');
+        const [socket] = await connected;
+        server.close();
+        const session = new BinkpSession(socket, ANSWERING_BASE);
+        const banner = waitFor(peer, 'data');
+        session.start();
+        await banner;
+        peer.resume();
+        return { session, peer };
+    }
+
+    it('ends a session whose peer has gone quiet, and says so', async () => {
+        const { session, peer } = await quietPeer();
+        const closed = waitFor(peer, 'close');
+        session._onTimeout();
+        await closed;
+        assert.equal(session._destroyed, true);
+        assert.deepEqual(bySession(), [
+            '[BinkP] Session timeout',
+            '[BinkP] Sending M_ERR',
+        ]);
+    });
+
+    it('only clears up after a peer that dropped the connection', async () => {
+        const { session, peer } = await quietPeer();
+        const dropped = waitFor(session, 'disconnect');
+        peer.end();
+        await dropped;
+
+        const { filePath } = await makeTempFile('half a file');
+        session._inboundTempPaths.add(filePath);
+
+        clearTimeout(session._timeoutHandle);
+        session._onTimeout();
+        assert.deepEqual(bySession(), []);
+        assert.equal(session._destroyed, true);
+        assert.equal(session._inboundTempPaths.size, 0);
     });
 });

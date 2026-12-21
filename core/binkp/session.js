@@ -2063,10 +2063,17 @@ class BinkpSession extends EventEmitter {
 
     _resetTimeout() {
         if (this._timeoutHandle) clearTimeout(this._timeoutHandle);
-        this._timeoutHandle = setTimeout(() => {
-            Log.warn('[BinkP] Session timeout');
-            this.sendError('Session timeout');
-        }, SESSION_TIMEOUT_MS);
+        this._timeoutHandle = setTimeout(() => this._onTimeout(), SESSION_TIMEOUT_MS);
+    }
+
+    _onTimeout() {
+        //  A session whose connection dropped keeps its timer, for the clearing
+        //  up in _destroy(). It did not time out, and nobody is there to tell.
+        if (this._socket.destroyed) {
+            return this._destroy();
+        }
+        Log.warn('[BinkP] Session timeout');
+        this.sendError('Session timeout');
     }
 
     _destroy(graceful = false) {
