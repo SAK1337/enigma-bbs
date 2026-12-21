@@ -1011,6 +1011,7 @@
                             focus: true
                             items: [
                                 "change wallet or token"
+                                "remembered terminals"
                                 "cancel"
                             ]
                             submit: true
@@ -1034,6 +1035,10 @@
                             }
                             {
                                 value: { action: 1 }
+                                action: @method:showTerminals
+                            }
+                            {
+                                value: { action: 2 }
                                 action: @systemMethod:prevMenu
                             }
                         ]
@@ -1042,6 +1047,11 @@
                     actionKeys: @reference:common.escToPrev
                 }
             }
+        }
+
+        userTokenLoginTerminals: {
+            desc: Remembered Terminals
+            module: user_token_login_keys
         }
 
         userTokenLoginShowDetails: {

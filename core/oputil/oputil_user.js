@@ -228,6 +228,7 @@ function removeUser(user) {
                         'api_keys',
                         'user_group_member',
                         'user_external_identity',
+                        'user_wallet_ssh_key',
                         'user',
                     ],
                     file: ['file_user_rating'],
@@ -585,6 +586,12 @@ ActivityPub  : ${apSettings.enabled ? 'enabled' : 'disabled'}`;
         const wallet = user.getProperty(UserProps.TokenLoginWallet);
         if (wallet) {
             infoDump += `\nLogin wallet : ${wallet}`;
+            const keys = require('../wallet_ssh_key').list(user.userId);
+            infoDump += `\nWallet keys  : ${
+                keys
+                    .map(k => `${k.fingerprint} (until ${k.expiresAt})`)
+                    .join('\n               ') || 'none'
+            }`;
         }
         console.info(infoDump);
     });

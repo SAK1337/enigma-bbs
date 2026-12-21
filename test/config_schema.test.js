@@ -513,6 +513,7 @@ describe('config schema against config_default.js', () => {
             'users.tokenLogin.enabled',
             'users.tokenLogin.exemptGroups',
             'users.tokenLogin.recheckMinutes',
+            'users.tokenLogin.rememberKeyDays',
             'users.tokenLogin.rpcUrls',
             'users.twoFactorAuth.method',
             'users.unlimitedTimeText',

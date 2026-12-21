@@ -34,6 +34,12 @@ exports.getModule = class UserTokenLoginConfigModule extends MenuModule {
         super(options);
         this.menuMethods = {
             changeLink: (formData, extraArgs, cb) => this.changeLink(formData, cb),
+            showTerminals: (formData, extraArgs, cb) =>
+                this.gotoMenu(
+                    this.menuConfig.config.terminalsMenu || 'userTokenLoginTerminals',
+                    {},
+                    cb
+                ),
         };
     }
 

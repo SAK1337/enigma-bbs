@@ -476,7 +476,9 @@ class Board {
         return signed;
     }
 
-    ssh(username, { key, password = Password } = {}) {
+    //  |key|: log in with it. |offer|: a key the client tries first, and then
+    //  the password, as SyncTERM and OpenSSH do
+    ssh(username, { key, offer, password = Password } = {}) {
         const caller = new Caller();
         const client = new ssh2.Client();
         client.on('ready', () => {
@@ -497,6 +499,12 @@ class Board {
             password: key ? undefined : password,
             privateKey: key,
             readyTimeout: 20000,
+            authHandler: offer
+                ? [
+                      { type: 'publickey', username, key: offer },
+                      { type: 'password', username, password },
+                  ]
+                : undefined,
         });
         caller.hangUp = () => client.end();
         return caller;

@@ -210,6 +210,11 @@ module.exports = () => {
 
                 recheckMinutes: 15, //  is the token still there, during a session
 
+                //  A wallet can approve the SSH key of the caller's terminal:
+                //  for this many days it then logs in with that key alone, as
+                //  long as the wallet holds the token. 0 turns that off.
+                rememberKeyDays: 90,
+
                 pageTemplate: paths.join(__dirname, '../www/token_login.template.html'),
             },
 

@@ -195,6 +195,18 @@ The board shows a QR code and an address. The caller opens it in a browser with 
 * **Each token** can have one account, so the board has at most as many members as the collection has tokens.
 * **During a session** the token is checked every `recheckMinutes`. If it has gone, the caller is told and disconnected. A node that does not answer ends no session.
 
+#### Remembered terminals
+
+Over SSH, the board can offer to remember the caller's terminal, so that later logins need neither password nor phone. The text the wallet signs then also approves the SSH key the terminal just offered, by its fingerprint. For `rememberKeyDays` that key logs in by itself, and the board only asks the chain whether the wallet still holds the token. 2FA/OTP is still asked for if the account has it.
+
+Logging in this way is safer than signing each time: an SSH login is a signature over that one connection, and a fake board cannot pass it on. Remembering a terminal is the moment to be careful. Somebody who gets a holder to sign on a fake board could have a key of their own approved, and log in with it until it runs out. So the page and the wallet both show the key's fingerprint, and the board says so when terminals can do without the wallet: at each login with the wallet, and to a remembered terminal when another was added since it last called. Lower `rememberKeyDays` to shorten the time, or set it to `0`.
+
+Accounts that need no token (`exemptGroups`) cannot have remembered terminals.
+
+It needs a client that offers an SSH key. OpenSSH does if there is one, and SyncTERM makes one of its own. Users can see and forget their terminals with the `TOKEN` main menu command. Changing the wallet forgets them all. A key stored as the account's SSH public key in the usual way takes the place of the password only, not of the wallet.
+
+#### Buying and selling
+
 An account belongs to its wallet, not to the token. Whoever buys a token does not get the seller's account, even with the password. The buyer links the token to an account of their own, and the seller can log in again once they hold another token. A wallet or token can be changed with the `TOKEN` main menu command, which asks for the password.
 
 ### Configuration
@@ -223,6 +235,7 @@ users: {
 | `delegateRegistry` | delegate.xyz v2 | Registry used for delegated tokens. Empty accepts only the wallet that holds the token. |
 | `exemptGroups` | `[ "sysops" ]` | Groups that log in without a token. The first account counts as a member of `sysops`. |
 | `recheckMinutes` | `15` | How often a session is checked. |
+| `rememberKeyDays` | `90` | How long an approved SSH key can log in. `0` never offers to remember one, and stops those approved from working. |
 
 With two or more nodes, two have to agree on every answer. Use three from different providers: then one can be down, or wrong, without anyone noticing. A node decides only who holds a token. It cannot let anyone into somebody else's account, except where that account's wallet is a smart contract, whose signatures only the chain can check.
 
@@ -239,7 +252,7 @@ Callers sign on a page of the board's [web server](../servers/contentservers/web
 
 ### Lost wallets
 
-`./oputil.js user remove-identity USERNAME eip155:1/erc721:0x...` removes the wallet and the token from an account. Its next login links new ones. `./oputil.js user info USERNAME` shows both the issuer to give and the wallet.
+`./oputil.js user remove-identity USERNAME eip155:1/erc721:0x...` removes the wallet, the token and all remembered terminals from an account. Its next login links new ones. `./oputil.js user info USERNAME` shows both the issuer to give and the wallet.
 
 New installations receive the menu entries automatically. Existing boards must copy them, as described in [Upgrading](../admin/upgrading.md).
 

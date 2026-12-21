@@ -4,12 +4,13 @@
 
   Status: %TL3
 
-  Password:
+  Password (only to change wallet or token):
 
   %ET2
 
   Choose an action:
   %VM1
+
 
 
   You log in with the wallet above. To use another one, or another token,

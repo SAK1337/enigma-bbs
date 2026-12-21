@@ -13,9 +13,10 @@
 //
 
 //  ENiGMA½
-const { MenuModule } = require('./menu_module.js');
+const { LinePromptMenu } = require('./line_prompt_menu.js');
 const { WorldIdWaitScreen } = require('./world_id_wait_screen.js');
 const TokenLogin = require('./token_login.js');
+const WalletSshKey = require('./wallet_ssh_key.js');
 const { displayCode } = require('./token_challenge.js');
 const { pageUrl } = require('./token_login_web.js');
 const { loginTokenHolder, logoff } = require('./system_menu_method.js');
@@ -42,10 +43,9 @@ const Outcome = {
     Gone: 'gone', //  the caller hung up, or is at another menu
 };
 
-exports.getModule = class UserTokenLoginModule extends MenuModule {
+exports.getModule = class UserTokenLoginModule extends LinePromptMenu {
     constructor(options) {
         super(options);
-        this.pendingRead = null;
         this.waitScreen = null;
     }
 
@@ -58,8 +58,8 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
         this.onClientEnd = () => TokenLogin.challenges.cancel(this.client);
         this.client.once('end', this.onClientEnd);
         this.setMenuTimeout(() => {
-            this._say();
-            this._say('Time is up.');
+            this.say();
+            this.say('Time is up.');
             return this._leaveWith(Outcome.Refused);
         }, MaxScreenMs);
         this._run().then(
@@ -79,9 +79,6 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
             this.client.removeListener('end', this.onClientEnd);
         }
         TokenLogin.challenges.cancel(this.client);
-        if (this.pendingRead) {
-            this.pendingRead(null);
-        }
         return super.leave();
     }
 
@@ -106,15 +103,7 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
     //  see loginTokenHolder()
     loginRefused(err) {
         this.client.log.warn({ error: err.message }, 'Token login refused');
-        this._say(`|12${err.reason || 'This login could not be completed'}|07`);
-    }
-
-    _isGone() {
-        return this.client.clientEnded || this.hasLeftMenu();
-    }
-
-    _say(text = '') {
-        this.client.term.pipeWrite(`|07${text}\n`);
+        this.say(`|12${err.reason || 'This login could not be completed'}|07`);
     }
 
     async _run() {
@@ -127,13 +116,13 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
         this.wanted = proof.wanted;
 
         client.term.rawWrite(ansi.resetScreen());
-        this._say('|15This board is for token holders.|07');
-        this._say();
+        this.say('|15This board is for token holders.|07');
+        this.say();
 
         const problem = TokenLogin.getConfigProblem();
         if (problem) {
             client.log.error({ problem }, 'Token login is enabled but not set up');
-            this._say('It cannot check tokens right now. Please tell the sysop.');
+            this.say('It cannot check tokens right now. Please tell the sysop.');
             return Outcome.Refused;
         }
 
@@ -149,8 +138,8 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
                 //  code for one of theirs, and have the holder link the
                 //  account, or the token, to them for good
                 if (!client.session.isSecure) {
-                    this._say('To link a token, call back on a secure connection:');
-                    this._say('SSH, or the web terminal.');
+                    this.say('To link a token, call back on a secure connection:');
+                    this.say('SSH, or the web terminal.');
                     return Outcome.Refused;
                 }
                 tokenId = await this._askTokenId('Number of a token you hold: ');
@@ -158,24 +147,36 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
                     return Outcome.Back;
                 }
             }
-            const outcome = await this._proveWallet(link.wallet, tokenId);
-            if (outcome) {
-                return outcome;
+            const walletOutcome = await this._proveWallet(link.wallet, tokenId);
+            if (walletOutcome) {
+                return walletOutcome;
             }
         } else {
             tokenId = tokenId || proof.tokenId;
         }
 
-        return this._proveToken(tokenId);
+        const outcome = await this._proveToken(tokenId);
+        if (!outcome) {
+            await this._showTerminals();
+        }
+        return outcome || (this.isGone() ? Outcome.Gone : null);
     }
 
     //  The wallet step: null once a wallet is proven
     async _proveWallet(wallet, tokenId) {
         const { client } = this;
+        const rememberKey = await this._askToRemember();
+        if (null === rememberKey) {
+            return this.isGone() ? Outcome.Gone : Outcome.Back;
+        }
         for (let i = 0; i < MaxChallenges; ++i) {
-            const challenge = TokenLogin.startChallenge(client, { wallet, tokenId });
+            const challenge = TokenLogin.startChallenge(client, {
+                wallet,
+                tokenId,
+                rememberKey,
+            });
             const err = await this._waitForSignature(challenge);
-            if (this._isGone()) {
+            if (this.isGone()) {
                 return Outcome.Gone;
             }
 
@@ -186,21 +187,41 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
             if (ErrorCodes.UserInterrupt === err.code) {
                 return Outcome.Back;
             }
-            this._say(`${err.reason || err.message}.`);
+            this.say(`${err.reason || err.message}.`);
             if (ErrorCodes.Expired !== err.code) {
                 return Outcome.Refused;
             }
             if (i + 1 < MaxChallenges) {
-                this._say();
+                this.say();
                 if (
                     null ===
-                    (await this._readLine('ENTER for a new code, ESC to stop: ', 0))
+                    (await this.readLine('ENTER for a new code, ESC to stop: ', 0))
                 ) {
-                    return this._isGone() ? Outcome.Gone : Outcome.Back;
+                    return this.isGone() ? Outcome.Gone : Outcome.Back;
                 }
             }
         }
         return Outcome.Refused;
+    }
+
+    //
+    //  Over SSH, with a client that has a key: may the wallet approve it for
+    //  the next logins? Asked before signing, as it is part of what is signed.
+    //  The key, undefined for no, or null when the caller gives up.
+    //
+    async _askToRemember() {
+        const key = WalletSshKey.getOffered(this.client);
+        const days = WalletSshKey.rememberDays();
+        //  no use to somebody who needs no token: see findFor()
+        if (!key || 0 === days || !TokenLogin.mustProve(this.client.user)) {
+            return undefined;
+        }
+        this.say('Your terminal has an SSH key:');
+        this.say(`|11${WalletSshKey.fingerprintOf(key)}|07`);
+        this.say(`It can log you in without password or phone for ${days} days, as long`);
+        this.say('as you hold your token. Say no on a computer that is not yours.');
+        const answer = await this.readYesNo('Remember this terminal?');
+        return null === answer ? null : answer ? key : undefined;
     }
 
     _waitForSignature(challenge) {
@@ -229,11 +250,11 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
     //  The number the page showed once it had the signature
     async _confirm(challenge) {
         const { client } = this;
-        this._say('|10Signed.|07');
-        this._say();
+        this.say('|10Signed.|07');
+        this.say();
         for (;;) {
-            const number = await this._readLine('Number shown in your browser: ', 4);
-            if (this._isGone()) {
+            const number = await this.readLine('Number shown in your browser: ', 4);
+            if (this.isGone()) {
                 return Outcome.Gone;
             }
             if (null === number) {
@@ -241,6 +262,7 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
             }
             const { ok, triesLeft } = TokenLogin.challenges.confirm(challenge, number);
             if (ok) {
+                this.hasSigned = true;
                 return TokenLogin.walletProven(client, challenge)
                     ? null
                     : Outcome.Refused;
@@ -250,11 +272,44 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
                 'Wrong number for a wallet signature'
             );
             if (triesLeft <= 0) {
-                this._say('|12That is not it.|07 Please start again.');
+                this.say('|12That is not it.|07 Please start again.');
                 return Outcome.Refused;
             }
-            this._say('|12That is not it.|07');
+            this.say('|12That is not it.|07');
         }
+    }
+
+    //
+    //  Somebody who got this caller to sign once could have had their own key
+    //  approved with it. So say which terminals can do without the wallet: at
+    //  a login with it, and at one with a remembered key when another was added
+    //  since that key's last.
+    //
+    async _showTerminals() {
+        if ('login' !== this.purpose) {
+            return;
+        }
+        const { userId, walletKey } = this.client.user;
+        const keys = WalletSshKey.list(userId).filter(
+            key =>
+                this.hasSigned ||
+                (walletKey &&
+                    walletKey.fingerprint !== key.fingerprint &&
+                    key.createdAt > walletKey.lastUsedAt)
+        );
+        if (0 === keys.length) {
+            return;
+        }
+        const added = keys[0].createdAt.slice(0, 10);
+        this.say();
+        this.say(
+            this.hasSigned
+                ? `|14Terminals that log in without your wallet: ${keys.length}|07`
+                : `|14Terminals added since this one was last here: ${keys.length}|07`
+        );
+        this.say(`The last one was added on ${added}. To see or forget them, use TOKEN`);
+        this.say('in the main menu.');
+        await this.readLine('ENTER to go on: ', 0);
     }
 
     //  The token step
@@ -262,11 +317,11 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
         const { client } = this;
         for (let i = 0; i < MaxTokenTries; ++i) {
             if (tokenId) {
-                this._say(`Checking token #${tokenId}...`);
+                this.say(`Checking token #${tokenId}...`);
                 const err = await new Promise(resolve =>
                     TokenLogin.verifyHolding(client, tokenId, resolve)
                 );
-                if (this._isGone()) {
+                if (this.isGone()) {
                     return Outcome.Gone;
                 }
                 if (!err) {
@@ -280,18 +335,18 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
                     ErrorReasons.DoesNotExist !== err.reasonCode &&
                     ErrorCodes.Duplicate !== err.code
                 ) {
-                    this._say('|12The token cannot be checked right now.|07 Try later.');
+                    this.say('|12The token cannot be checked right now.|07 Try later.');
                     return Outcome.Refused;
                 }
-                this._say(`|12${err.reason}.|07`);
+                this.say(`|12${err.reason}.|07`);
             } else {
-                this._say('No token is linked to your account.');
+                this.say('No token is linked to your account.');
             }
 
-            this._say();
+            this.say();
             tokenId = await this._askTokenId('Number of another token you hold: ');
             if (!tokenId) {
-                return this._isGone() ? Outcome.Gone : Outcome.Back;
+                return this.isGone() ? Outcome.Gone : Outcome.Back;
             }
         }
         return Outcome.Refused;
@@ -299,7 +354,7 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
 
     async _askTokenId(prompt) {
         for (;;) {
-            const text = await this._readLine(prompt, 78);
+            const text = await this.readLine(prompt, 78);
             if (null === text) {
                 return null;
             }
@@ -310,58 +365,9 @@ exports.getModule = class UserTokenLoginModule extends MenuModule {
         }
     }
 
-    //  Digits up to ENTER, or null for ESC (or the caller leaving)
-    _readLine(prompt, maxLength) {
-        const { client } = this;
-        if (this._isGone()) {
-            return Promise.resolve(null);
-        }
-        client.term.pipeWrite(`|07${prompt}|15`);
-        return new Promise(resolve => {
-            let text = '';
-            const done = result => {
-                client.removeListener('key press', onKey);
-                client.removeListener('end', onEnd);
-                this.pendingRead = null;
-                if (!this._isGone()) {
-                    client.term.pipeWrite('|07\n');
-                }
-                return resolve(result);
-            };
-            const onEnd = () => done(null);
-            const onKey = (ch, key) => {
-                const name = key && key.name;
-                if ('escape' === name) {
-                    return done(null);
-                }
-                if ('return' === name || 'enter' === name || 'line feed' === name) {
-                    return done(text);
-                }
-                if ('backspace' === name || 'delete' === name) {
-                    if (text.length > 0) {
-                        text = text.slice(0, -1);
-                        client.term.write('\b \b');
-                    }
-                    return;
-                }
-                if (
-                    'string' === typeof ch &&
-                    /^[0-9]$/.test(ch) &&
-                    text.length < maxLength
-                ) {
-                    text += ch;
-                    client.term.write(ch);
-                }
-            };
-            this.pendingRead = done;
-            client.on('key press', onKey);
-            client.once('end', onEnd);
-        });
-    }
-
     _leaveWith(outcome) {
         const { client } = this;
-        if (this.isLeaving || Outcome.Gone === outcome || this._isGone()) {
+        if (this.isLeaving || Outcome.Gone === outcome || this.isGone()) {
             return;
         }
         this.isLeaving = true;

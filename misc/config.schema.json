@@ -436,6 +436,12 @@
                             "minimum": 1,
                             "default": 15
                         },
+                        "rememberKeyDays": {
+                            "description": "How long an SSH key approved by the login wallet can log in without password or wallet. 0 never remembers one.",
+                            "type": "integer",
+                            "minimum": 0,
+                            "default": 90
+                        },
                         "pageTemplate": {
                             "type": "string",
                             "$comment": "Default: <installation directory>/www/token_login.template.html"

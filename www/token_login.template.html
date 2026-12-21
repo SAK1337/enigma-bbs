@@ -16,6 +16,7 @@
     button, .button { display: block; box-sizing: border-box; width: 100%; margin: .75rem 0; padding: .75rem; border: 1px solid #5ff; background: #033; color: #fff; font: inherit; text-align: center; text-decoration: none; cursor: pointer; }
     button:focus-visible, .button:focus-visible { outline: 3px solid #ff5; }
     button:disabled { opacity: .5; cursor: default; }
+    .extra { border-left: 3px solid #ff5; padding-left: .75rem; color: #fff; overflow-wrap: anywhere; }
     #status { min-height: 1.5em; color: #ff5; }
     #status.bad { color: #f77; }
     #number { color: #5f5; font-size: 3rem; letter-spacing: .25em; margin: .5rem 0; }
@@ -34,6 +35,7 @@
     </dl>
 
     <section id="ask">
+        <p class="extra" %EXTRA_HIDDEN%>%EXTRA%</p>
         <p>Go on only if your own terminal shows this code right now. If somebody sent you this link, close the page: signing would let them in as you.</p>
         <div id="wallets"></div>
         <div id="none" hidden>

@@ -81,6 +81,7 @@ describe('token login', () => {
                     delegateRegistry: '',
                     exemptGroups: ['sysops'],
                     recheckMinutes: 15,
+                    rememberKeyDays: 90,
                 },
             },
         };
@@ -97,6 +98,13 @@ describe('token login', () => {
                 issuer VARCHAR NOT NULL, subject VARCHAR NOT NULL,
                 user_id INTEGER NOT NULL, assurance VARCHAR, linked_at DATETIME NOT NULL,
                 UNIQUE(issuer, subject), UNIQUE(issuer, user_id)
+            );
+            CREATE TABLE user_wallet_ssh_key (
+                user_id INTEGER NOT NULL, fingerprint VARCHAR NOT NULL,
+                key_type VARCHAR NOT NULL, key_data VARCHAR NOT NULL,
+                wallet VARCHAR NOT NULL, created_at DATETIME NOT NULL,
+                expires_at DATETIME NOT NULL, last_used_at DATETIME,
+                UNIQUE(user_id, fingerprint)
             );
         `);
     });
@@ -577,6 +585,112 @@ describe('token login', () => {
             prove(client, Alice);
             TokenLogin.beginProof(client, 'apply', {});
             assert.equal(TokenLogin.getProvenWallet(client), null);
+        });
+    });
+
+    describe('an SSH key the wallet approves', () => {
+        const WalletSshKey = require('../core/wallet_ssh_key');
+        const key = { algo: 'ssh-ed25519', data: Buffer.from('a public key') };
+        const keysOf = userId => WalletSshKey.list(userId).length;
+
+        async function approve(client, wallet, tokenId, purpose = 'login') {
+            TokenLogin.beginProof(client, purpose, {});
+            TokenLogin.walletProven(client, { signedBy: wallet, rememberKey: key });
+            assert.equal(await verify(client, tokenId), null);
+        }
+
+        it('is remembered once the login is complete, not before', async () => {
+            owners[18] = Alice;
+            const client = makeClient(2);
+            await approve(client, Alice, '18');
+            assert.equal(keysOf(2), 0);
+            assert.equal(TokenLogin.commitHolding(client), null);
+            assert.equal(keysOf(2), 1);
+        });
+
+        it('is named in what the wallet signs, and on the page', async () => {
+            const client = makeClient(2);
+            TokenLogin.beginProof(client, 'login', {});
+            const text = rememberKey =>
+                new Promise(resolve =>
+                    TokenLogin.challenges.getMessage(
+                        TokenLogin.startChallenge(client, { wallet: Alice, rememberKey })
+                            .code,
+                        Alice,
+                        (err, message) => resolve(message)
+                    )
+                );
+            const approval =
+                `Also let the SSH key ${WalletSshKey.fingerprintOf(key)} log in to the ` +
+                'account without this wallet, for 90 days.';
+            assert.ok((await text(key)).includes(approval));
+            assert.ok(!/SSH key/.test(await text(undefined)));
+        });
+
+        it('stands for the wallet at the next login, but not for the token', async () => {
+            owners[18] = Alice;
+            const first = makeClient(2);
+            await approve(first, Alice, '18');
+            TokenLogin.commitHolding(first);
+
+            const client = makeClient(2);
+            client.user.walletKey = {
+                wallet: Alice,
+                fingerprint: WalletSshKey.fingerprintOf(key),
+            };
+            TokenLogin.beginProof(client, 'login', {});
+            assert.equal(TokenLogin.getProvenWallet(client), Alice);
+            assert.equal(await verify(client, '18'), null);
+            owners[18] = Bob;
+            assert.ok(await verify(client, '18'));
+
+            //  nor for changing the wallet, or applying
+            TokenLogin.beginProof(client, 'change', {});
+            assert.equal(TokenLogin.getProvenWallet(client), null);
+            TokenLogin.beginProof(client, 'apply', {});
+            assert.equal(TokenLogin.getProvenWallet(client), null);
+        });
+
+        it('does not complete a login once it is forgotten, or its wallet is', async () => {
+            owners[18] = Alice;
+            const forget = {
+                key: () => WalletSshKey.forget(2),
+                wallet: () => new Promise(resolve => TokenLogin.clearLink(2, resolve)),
+            };
+            for (const what of ['key', 'wallet']) {
+                const first = makeClient(2);
+                await approve(first, Alice, '18');
+                assert.equal(TokenLogin.commitHolding(first), null);
+                const client = makeClient(2);
+                client.user.walletKey = {
+                    wallet: Alice,
+                    fingerprint: WalletSshKey.fingerprintOf(key),
+                };
+                TokenLogin.beginProof(client, 'login', {});
+                assert.equal(await verify(client, '18'), null);
+                await forget[what]();
+                assert.ok(TokenLogin.commitHolding(client) instanceof Error, what);
+                assert.equal(keysOf(2), 0);
+            }
+        });
+
+        it('is forgotten with its wallet', async () => {
+            owners[18] = Alice;
+            owners[19] = Bob;
+            const client = makeClient(2);
+            await approve(client, Alice, '18');
+            TokenLogin.commitHolding(client);
+            TokenLogin.beginProof(client, 'change', {});
+            TokenLogin.walletProven(client, { signedBy: Bob });
+            await verify(client, '19');
+            assert.equal(TokenLogin.commitHolding(client), null);
+            assert.equal(keysOf(2), 0);
+
+            await approve(client, Bob, '19');
+            TokenLogin.commitHolding(client);
+            assert.equal(keysOf(2), 1);
+            await new Promise(resolve => TokenLogin.clearLink(2, resolve));
+            assert.equal(keysOf(2), 0);
         });
     });
 
