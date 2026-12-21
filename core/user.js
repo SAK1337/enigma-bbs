@@ -13,6 +13,7 @@ const Log = require('./logger.js').log;
 const StatLog = require('./stat_log.js');
 const LoginLimiter = require('./login_limiter.js');
 const TokenLogin = require('./token_login.js');
+const WalletSshKey = require('./wallet_ssh_key.js');
 const { generateActorKeyPair } = require('./activitypub/key_pair.js');
 
 //  deps
@@ -121,6 +122,7 @@ module.exports = class User {
                 UserProps.PassPbkdf2Dk,
                 UserProps.SSHPubKey,
                 UserProps.PassHashParams,
+                UserProps.TokenLoginWallet,
             ],
         };
     }
@@ -160,6 +162,7 @@ module.exports = class User {
         this.authFactor = User.AuthFactors.None;
         this.statusFlags = User.StatusFlags.None;
         this.pendingSteps = new Set();
+        delete this.walletKey;
         delete this.authenticated;
         delete this.sessionId;
     }
@@ -581,7 +584,10 @@ module.exports = class User {
                     );
                 },
                 (props, callback) => {
-                    if (!User.sshPubKeyMatches(props[UserProps.SSHPubKey], offeredKey)) {
+                    if (
+                        !User.sshPubKeyMatches(props[UserProps.SSHPubKey], offeredKey) &&
+                        !WalletSshKey.findFor(userId, props, offeredKey)
+                    ) {
                         return callback(Errors.AccessDenied('Invalid public key'));
                     }
                     return callback(null);
@@ -923,6 +929,16 @@ module.exports = class User {
         //
         const validatePubKey = (props, callback) => {
             const offeredKey = _.get(authInfo, 'pubKey.key');
+            //  one the account's wallet approved stands for the wallet as well
+            //  (see core/wallet_ssh_key.js), so it is looked for first
+            tempAuthInfo.walletKey = WalletSshKey.findFor(
+                tempAuthInfo.userId,
+                props,
+                offeredKey
+            );
+            if (tempAuthInfo.walletKey) {
+                return callback(null);
+            }
             if (!User.sshPubKeyMatches(props[UserProps.SSHPubKey], offeredKey)) {
                 tempAuthInfo.notCounted = true;
                 return callback(Errors.AccessDenied('Invalid public key'));
@@ -1191,6 +1207,12 @@ module.exports = class User {
                     self.pendingSteps = new Set(TokenLogin.stepsFor(self));
                     if (self.getProperty(UserProps.AuthFactor2OTP)) {
                         self.pendingSteps.add('otp');
+                    }
+                    //  set either way: this User may have had a login before
+                    self.walletKey = tempAuthInfo.walletKey || undefined;
+                    if (self.walletKey) {
+                        self.pendingSteps.delete(TokenLogin.Steps.Wallet);
+                        WalletSshKey.touch(self.userId, self.walletKey.fingerprint);
                     }
                     self.authenticated = 0 === self.pendingSteps.size;
 

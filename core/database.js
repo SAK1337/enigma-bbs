@@ -949,6 +949,19 @@ const DB_INIT_TABLE = {
                 UNIQUE(issuer, user_id),
                 FOREIGN KEY(user_id) REFERENCES user(id) ON DELETE CASCADE
             );
+
+            CREATE TABLE IF NOT EXISTS user_wallet_ssh_key (
+                user_id         INTEGER NOT NULL,
+                fingerprint     VARCHAR NOT NULL,
+                key_type        VARCHAR NOT NULL,
+                key_data        VARCHAR NOT NULL,
+                wallet          VARCHAR NOT NULL,
+                created_at      DATETIME NOT NULL,
+                expires_at      DATETIME NOT NULL,
+                last_used_at    DATETIME,
+                UNIQUE(user_id, fingerprint),
+                FOREIGN KEY(user_id) REFERENCES user(id) ON DELETE CASCADE
+            );
         `);
     },
 

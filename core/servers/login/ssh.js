@@ -15,6 +15,7 @@ const { listenServer } = require('../../server_listen.js');
 const User = require('../../user.js');
 const ACS = require('../../acs.js');
 const { stripAllControlCodes } = require('../../string_util.js');
+const WalletSshKey = require('../../wallet_ssh_key.js');
 
 //  deps
 const ssh2 = require('ssh2');
@@ -518,6 +519,13 @@ function SSHClient(clientConn, connInfo) {
         //  the caller in whatever the signature is.
         //
         const authWithPubKey = () => {
+            //  for token login, which may ask the caller's wallet to approve it
+            if (
+                SSHClient.isPubKeyBlobFor(_.get(ctx, 'key.data'), _.get(ctx, 'key.algo'))
+            ) {
+                WalletSshKey.noteOffered(self, ctx.key);
+            }
+
             if (!ctx.signature) {
                 return checkSSHPubKey(self, ctx.username, ctx, err => {
                     if (err) {

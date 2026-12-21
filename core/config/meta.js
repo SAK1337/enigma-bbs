@@ -311,6 +311,13 @@ module.exports = {
         min: 1,
         description: 'How often a session checks that the token is still held.',
     },
+    'users.tokenLogin.rememberKeyDays': {
+        type: 'number',
+        integer: true,
+        min: 0,
+        description:
+            'How long an SSH key approved by the login wallet can log in without password or wallet. 0 never remembers one.',
+    },
     'users.twoFactorAuth.method': {
         type: 'string',
         enum: OTP_METHODS,

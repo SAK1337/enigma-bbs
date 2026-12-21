@@ -740,7 +740,7 @@
 				mci: {
 					VM1: {
 						width: 24
-						height: 2
+						height: 3
 						focusTextStyle: upper
 						styleSGR1: |08
 					}

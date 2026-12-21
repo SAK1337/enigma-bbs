@@ -129,6 +129,8 @@ function handlePage(webServer, req, resp) {
             NODE: details.node,
             TOKEN: tokenId ? `#${tokenId}` : 'the one linked to the account',
             CODE: displayCode(challenge.code),
+            EXTRA: details.extra || '',
+            EXTRA_HIDDEN: details.extra ? '' : 'hidden',
             URL: url,
             //  the only wallet whose way to open a page in its own browser is
             //  documented; for others there is the address to copy

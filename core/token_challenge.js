@@ -97,6 +97,8 @@ function TokenChallenges({ now = Date.now } = {}) {
 //               another
 //  |verifyContractSignature(address, hash, signature, cb)|  cb(err, valid),
 //               for a signature that is not an ordinary account's
+//  |rememberKey|  an SSH key the wallet approves with this (|details.extra|
+//               says so)
 //  |details|    { boardName, username, node, extra } for the text and page
 //  |site|       { domain, uri } of the page
 //
@@ -115,6 +117,7 @@ TokenChallenges.prototype.create = function (owner, options) {
         purpose: options.purpose,
         wallet: options.wallet || null,
         tokenId: options.tokenId,
+        rememberKey: options.rememberKey || null,
         checkWallet: options.checkWallet,
         verifyContractSignature: options.verifyContractSignature,
         details: options.details,

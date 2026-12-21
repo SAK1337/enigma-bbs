@@ -29,6 +29,7 @@ const UserProps = require('./user_property.js');
 const WalletProof = require('./wallet_proof.js');
 const { EthRpc, isAllowedRpcUrl } = require('./eth_rpc.js');
 const { TokenChallenges } = require('./token_challenge.js');
+const WalletSshKey = require('./wallet_ssh_key.js');
 const { getBaseUrl } = require('./web_util.js');
 const { Errors, ErrorReasons } = require('./enig_error.js');
 
@@ -250,14 +251,18 @@ function beginProof(client, purpose, wanted) {
     } catch (err) {
         client.log.warn({ error: err.message }, 'Login wallet could not be read');
     }
+
+    //  an SSH key the wallet approved, which this login was made with
+    const walletKey = 'login' === purpose ? _.get(client, 'user.walletKey') : null;
     proofs.set(client, {
         walletOnFile,
         purpose,
         wanted,
         userId,
-        wallet: keep ? before.wallet : null,
-        provenAt: keep ? before.provenAt : 0,
+        wallet: walletKey ? walletKey.wallet : keep ? before.wallet : null,
+        provenAt: walletKey ? Date.now() : keep ? before.provenAt : 0,
         tokenId: keep ? before.tokenId : null,
+        rememberKey: keep ? before.rememberKey : null,
         holding: null,
         watch: before.watch,
     });
@@ -323,6 +328,7 @@ function clearLink(userId, cb) {
             changes += db
                 .prepare(`DELETE FROM user_property WHERE user_id = ? AND prop_name = ?;`)
                 .run(userId, UserProps.TokenLoginWallet).changes;
+            WalletSshKey.forget(userId);
         })();
     } catch (err) {
         return cb(Errors.General(err.message));
@@ -435,6 +441,11 @@ function persistLink(userId, { wallet, tokenId, displaces }) {
             `REPLACE INTO user_property (user_id, prop_name, prop_value)
             VALUES (?, ?, ?);`
         ).run(userId, UserProps.TokenLoginWallet, wallet);
+        //  what another wallet approved ends with it, for good
+        db.prepare(
+            `DELETE FROM user_wallet_ssh_key
+            WHERE user_id = ? AND wallet <> ? COLLATE NOCASE;`
+        ).run(userId, wallet);
     }).immediate();
 }
 
@@ -443,7 +454,7 @@ function persistLink(userId, { wallet, tokenId, displaces }) {
 //  has a login wallet only that wallet is accepted, and whether it holds the
 //  token is looked at afterwards; otherwise any wallet that holds |tokenId|.
 //
-function startChallenge(client, { wallet, tokenId }) {
+function startChallenge(client, { wallet, tokenId, rememberKey }) {
     const config = configModule.get();
     const base = new URL(getBaseUrl(config));
     const { purpose } = proofs.get(client);
@@ -451,12 +462,18 @@ function startChallenge(client, { wallet, tokenId }) {
         purpose: 'login' === purpose && !wallet ? 'link' : purpose,
         wallet,
         tokenId,
+        rememberKey,
         chainId: settings().chainId,
         site: { domain: base.host, uri: `${base.origin}${WebPath}` },
         details: {
             boardName: _.get(config, 'general.boardName', 'this board'),
             username: client.user.username,
             node: client.node,
+            extra: rememberKey
+                ? `Also let the SSH key ${WalletSshKey.fingerprintOf(rememberKey)} ` +
+                  `log in to the account without this wallet, for ` +
+                  `${WalletSshKey.rememberDays()} days.`
+                : null,
         },
         verifyContractSignature: (address, hash, signature, cb) =>
             getRpc().isValidContractSignature(address, hash, signature, cb),
@@ -497,6 +514,7 @@ function walletProven(client, challenge) {
     proof.wallet = challenge.signedBy;
     proof.provenAt = Date.now();
     proof.tokenId = challenge.tokenId || null;
+    proof.rememberKey = challenge.rememberKey || null;
     client.log.info(
         { username: client.user.username, wallet: proof.wallet, purpose: proof.purpose },
         'Wallet proven'
@@ -596,7 +614,12 @@ function commitHolding(client) {
     const err = takeHolding(client);
     const proof = proofs.get(client);
     if (err && proof) {
-        Object.assign(proof, { wallet: null, provenAt: 0, holding: null });
+        Object.assign(proof, {
+            wallet: null,
+            provenAt: 0,
+            holding: null,
+            rememberKey: null,
+        });
     }
     return err;
 }
@@ -632,6 +655,17 @@ function takeHolding(client) {
             if (null !== proof.walletOnFile && !link.wallet) {
                 return Errors.AccessDenied('The wallet of this account was removed');
             }
+            //  the same for an SSH key it approved, and this login was made with
+            if (
+                user.walletKey &&
+                !WalletSshKey.isApproved(
+                    user.userId,
+                    holding.wallet,
+                    user.walletKey.fingerprint
+                )
+            ) {
+                return Errors.AccessDenied('The SSH key is not approved any more');
+            }
             //  one session at a time: the first to complete a login has it
             if (isLoggedInElsewhere(client)) {
                 return alreadyLoggedIn(user);
@@ -648,6 +682,17 @@ function takeHolding(client) {
                 },
                 'Account linked to wallet and token'
             );
+        }
+        if (proof.rememberKey) {
+            WalletSshKey.remember(user.userId, holding.wallet, proof.rememberKey);
+            client.log.info(
+                {
+                    username: user.username,
+                    fingerprint: WalletSshKey.fingerprintOf(proof.rememberKey),
+                },
+                'SSH key approved by the login wallet'
+            );
+            proof.rememberKey = null;
         }
     } catch (err) {
         return err.reasonCode || err.reason ? err : Errors.General(err.message);

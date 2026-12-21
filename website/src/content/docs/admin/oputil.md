@@ -144,7 +144,7 @@ info arguments:
 #### External identities
 `user info` lists each linked identity's issuer, assurance label and link time. It does not display the issuer's opaque subject. Use `remove-identity` to free a link so it can be linked to another account; the issuer must exactly match the stored value, including letter case.
 
-An account that uses [token login](../configuration/security.md#token-login) also has a `Login wallet` line. Removing its token identity (`eip155:<chain>/erc721:<contract>`) also removes that wallet, and works when only the wallet is left. The user links a wallet and token again at their next login, which is how to help someone who has lost their wallet.
+An account that uses [token login](../configuration/security.md#token-login) also has a `Login wallet` line, and `Wallet keys`, the SSH keys that wallet has approved. Removing its token identity (`eip155:<chain>/erc721:<contract>`) also removes that wallet and those keys, and works when only the wallet is left. The user links a wallet and token again at their next login, which is how to help someone who has lost their wallet.
 
 #### Manage 2FA/OTP
 While `oputil.js` can be used to manage a user's 2FA/OTP, it is highly recommended to require users to opt-in themselves. See [Security](../configuration/security.md) for details.
