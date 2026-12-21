@@ -19,6 +19,7 @@ www/*
 www/assets/*
 !www/otp_register_template.html
 !www/reset_password.template.html
+!www/token_login.template.html
 
 #   Runtime Environment
 .venv

@@ -842,6 +842,7 @@ describe('token login', () => {
             const scripts = page.body.match(/<script[^>]*>/gi);
             assert.deepEqual(scripts, [`<script nonce="${nonce}">`]);
             assert.ok(!/\son[a-z]+=/i.test(page.body), 'no inline handlers');
+            assert.doesNotMatch(page.body, /%[A-Z_]+%/, 'everything is filled in');
             assert.equal(page.headers['Cache-Control'], 'no-store');
             const again = await request(Web.handlePage, { url: `/_enig/token/${code}` });
             assert.notEqual(again.headers['Content-Security-Policy'], csp);
