@@ -77,7 +77,7 @@ describe('token login QR code', () => {
             const text = lines.join('\n');
             assert.equal(drawn, true, host);
             assert.equal(readQr(lines, 80), url);
-            assert.ok(text.includes(url));
+            assert.equal(text.split(url).length, 2, 'the address, once');
             assert.match(text, /Time remaining/);
             assert.match(text, /Press Esc to cancel/);
         }
@@ -87,7 +87,7 @@ describe('token login QR code', () => {
         const url = 'https://bbs.example.com/_enig/token/ABCDE-FGHJK';
         const { drawn, lines } = show(url, 40, 25);
         const text = lines.map(l => l.trimEnd()).join('');
-        assert.ok(text.includes(url));
+        assert.equal(text.split(url).length, 2, 'the address, once');
         assert.equal(drawn, null !== readQr(lines, 40));
     });
 });

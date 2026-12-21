@@ -725,7 +725,7 @@ describe('token login', () => {
             assert.match(csp, /default-src 'none'/);
             assert.match(csp, /frame-ancestors 'none'/);
             assert.ok(!/unsafe/.test(csp));
-            const scripts = page.body.match(/<script[^>]*>/g);
+            const scripts = page.body.match(/<script[^>]*>/gi);
             assert.deepEqual(scripts, [`<script nonce="${nonce}">`]);
             assert.ok(!/\son[a-z]+=/i.test(page.body), 'no inline handlers');
             assert.equal(page.headers['Cache-Control'], 'no-store');

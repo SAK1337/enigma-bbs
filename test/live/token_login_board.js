@@ -561,7 +561,7 @@ class Board {
             const socket = tls.connect({
                 host: '127.0.0.1',
                 port: this.ports.nntp,
-                rejectUnauthorized: false,
+                ca: TestCert.cert,
             });
             const send = [`AUTHINFO USER ${username}`, `AUTHINFO PASS ${password}`];
             socket.setEncoding('utf8');
