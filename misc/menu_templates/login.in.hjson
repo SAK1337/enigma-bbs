@@ -612,6 +612,23 @@
         }
 
         //
+        //  Token login (users.tokenLogin): the caller's wallet signs, and the
+        //  board checks that it holds a token. No menu leads here: while a
+        //  login still needs its token, the system goes here instead of any
+        //  other menu, and on to that menu afterwards. The same goes for the
+        //  new user application. Without this entry, a board with token login
+        //  enabled hangs up on everyone who needs a token.
+        //
+        loginTokenProof: {
+            desc: Token Login
+            module: user_token_login
+            config: {
+                menuFlags: [ "noHistory" ]
+                interrupt: never
+            }
+        }
+
+        //
         //  Empty menu to catch us in a 2FA/OTP auth loop
         //  until the user either authenticates successfully
         //  or the system boots them.

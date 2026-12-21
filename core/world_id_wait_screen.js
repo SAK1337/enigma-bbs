@@ -9,6 +9,16 @@ exports.WorldIdWaitScreen = class WorldIdWaitScreen {
         this.worldIdClient = options.worldIdClient;
         this.flow = options.flow;
         this.startRow = options.startRow || 1;
+        //  the words, for another kind of code to approve elsewhere
+        this.text = Object.assign(
+            {
+                title: 'World ID verification',
+                warning: 'Approve only a code you started yourself.',
+                approved: 'Verification approved.',
+                cancelled: 'World ID verification cancelled',
+            },
+            options.text
+        );
         this.now = options.now || Date.now;
         this.setInterval = options.setInterval || setInterval;
         this.clearInterval = options.clearInterval || clearInterval;
@@ -46,7 +56,7 @@ exports.WorldIdWaitScreen = class WorldIdWaitScreen {
         if (this.cancelPolling) {
             return this.cancelPolling();
         }
-        this._finish(new Error('World ID verification cancelled'));
+        this._finish(new Error(this.text.cancelled));
     }
 
     _draw() {
@@ -55,17 +65,18 @@ exports.WorldIdWaitScreen = class WorldIdWaitScreen {
         const height = term.termHeight || 25;
         const address = this.flow.verificationUriComplete || this.flow.verificationUri;
         const lines = [
-            'World ID verification',
+            this.text.title,
             `Code: ${this.flow.userCode}`,
             ...this._wrap(`Open: ${address}`, width),
-            'Approve only a code you started yourself.',
+            this.text.warning,
         ];
-        const qrLines = this._qrLines(address);
         const reservedRows = 3;
-        const availableQrRows =
-            height - (this.startRow - 1) - lines.length - reservedRows;
-        const qrWidth = Math.max(0, ...qrLines.map(line => line.length));
-        if (qrLines.length && qrLines.length <= availableQrRows && qrWidth <= width) {
+        const qrLines = this._qrLines(
+            address,
+            width,
+            height - (this.startRow - 1) - lines.length - reservedRows
+        );
+        if (qrLines.length) {
             lines.push(...qrLines);
             this.qrDrawn = true;
         }
@@ -77,15 +88,27 @@ exports.WorldIdWaitScreen = class WorldIdWaitScreen {
         this._writeLine(this.statusRow, 'Press Esc to cancel.');
     }
 
-    _qrLines(address) {
+    //
+    //  The code in light blocks, with the widest light border that fits. The
+    //  border is part of the code: without one, its edge runs into the dark
+    //  terminal around it and no camera finds it. The standard asks for four
+    //  modules; readers manage with one. None that fits: no code.
+    //
+    _qrLines(address, maxColumns, maxRows) {
         try {
             const qr = qrGen(0, 'L');
             qr.addData(address);
             qr.make();
-            return qr.createASCII(1, 0).split('\n');
+            for (const border of [4, 2, 1]) {
+                const lines = qr.createASCII(1, border).split('\n');
+                if (lines.length <= maxRows && lines[0].length <= maxColumns) {
+                    return lines;
+                }
+            }
         } catch (err) {
-            return [];
+            //  too long for any code: the address is there as text
         }
+        return [];
     }
 
     _wrap(text, width) {
@@ -129,7 +152,7 @@ exports.WorldIdWaitScreen = class WorldIdWaitScreen {
         this.client.removeListener('key press', this.keyPressHandler);
         this.client.restoreIdleLogoutSeconds();
 
-        let message = 'Verification approved.';
+        let message = this.text.approved;
         if (err) {
             message = err.message;
         }

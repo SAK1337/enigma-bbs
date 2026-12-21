@@ -23,6 +23,10 @@ Refer to [Upgrading](https://enigma-bbs.github.io/admin/upgrading/) for the step
 
 _Notes for changes merged since the last release. They apply when you upgrade to the next release, or now if you track `master`._
 
+* **Token login needs one new menu entry on existing boards.** It is off by default, and nothing changes until `users.tokenLogin.enabled` is `true`.
+
+  **Action:** before enabling it, copy the `loginTokenProof` menu from `misc/menu_templates/login.in.hjson` into your board's menu configuration. No other menu has to change: the system goes there by itself. **Without that entry, a board with token login enabled hangs up on everyone but members of `exemptGroups`.** To let users change their wallet or token, also copy the `TOKEN` command and the `userTokenLoginConfig` and `userTokenLoginShowDetails` menus from `misc/menu_templates/main.in.hjson`, `TOKENCFG.ans`, and the `userTokenLoginConfig` customization in `art/themes/luciano_blocktronics/theme.hjson`. Then configure `users.tokenLogin` as described in [Security](https://enigma-bbs.github.io/configuration/security/#token-login).
+
 * **World ID verification needs new menu entries on existing boards.** Nothing is enabled by default, and existing identity links and groups are unchanged.
 
   **Action:** to offer the feature, copy the `WORLD` command in the main matrix menu and the `userWorldIdConfig`, `userWorldIdWait`, `userWorldIdSecConnRequired` and `userWorldIdShowDetails` menus from `misc/menu_templates/main.in.hjson` into your board's menu configuration. Copy `WORLDIDCFG.ans`, `WORLDIDWAIT.ans` and `WORLDIDSECREQ.ans` and the corresponding menu customizations from `art/themes/luciano_blocktronics/` into custom themes that need them. Then register a client with World and configure `users.worldId` as described in [Security](https://enigma-bbs.github.io/configuration/security/#world-id-verification); set `enabled: true` only after supplying the issuer and client credentials. The `WORLD` command is available only over a secure connection.

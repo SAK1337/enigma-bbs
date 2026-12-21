@@ -9,6 +9,7 @@ const messageArea = require('./message_area.js');
 const { ErrorReasons } = require('./enig_error.js');
 const UserProps = require('./user_property.js');
 const { loginFactor2_OTP } = require('./user_2fa_otp.js');
+const { finishLogin } = require('./token_login.js');
 const UserTime = require('./user_time.js');
 const UserPreference = require('./user_preference.js');
 const Config = require('./config.js').get;
@@ -20,6 +21,7 @@ const iconv = require('iconv-lite');
 exports.login = login;
 exports.enterOrKick = enterOrKick; //  exported for test; see user_time_enforcement.test.js
 exports.login2FA_OTP = login2FA_OTP;
+exports.loginTokenHolder = loginTokenHolder;
 exports.setClientEncoding = setClientEncoding;
 exports.logoff = logoff;
 exports.prevMenu = prevMenu;
@@ -215,6 +217,20 @@ function login2FA_OTP(callingMenu, formData, extraArgs, cb) {
     cb = cb || _.noop;
     return loginStep(callingMenu, cb, done =>
         loginFactor2_OTP(callingMenu.client, formData.value.token, done)
+    );
+}
+
+//  The last step for the token login screen (core/user_token_login.js), once it
+//  has verified the caller's wallet and token
+function loginTokenHolder(callingMenu, formData, extraArgs, cb) {
+    cb = cb || _.noop;
+    return loginStep(callingMenu, cb, done =>
+        finishLogin(callingMenu.client, err => {
+            if (err && _.isFunction(callingMenu.loginRefused)) {
+                callingMenu.loginRefused(err);
+            }
+            return done(err);
+        })
     );
 }
 

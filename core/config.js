@@ -78,6 +78,8 @@ exports.Config = class Config extends ConfigLoader {
             'loginServers.ssh.algorithms.compress',
             //  a merge could never narrow the default trusted ranges
             'trustedProxies',
+            //  nor take the default group off the list of who needs no token
+            'users.tokenLogin.exemptGroups',
         ];
 
         const replaceKeys = ['args', 'sendArgs', 'recvArgs', 'recvArgsNonBatch'];

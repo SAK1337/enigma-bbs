@@ -271,6 +271,46 @@ module.exports = {
         enum: ['client_secret_basic', 'client_secret_post'],
         description: 'Client authentication method fixed when the World ID client was registered.',
     },
+    'users.tokenLogin.enabled': {
+        type: 'boolean',
+        description:
+            'Nobody logs in without holding a token of the collection, except members of exemptGroups. With settings below missing or wrong, only they get in.',
+    },
+    'users.tokenLogin.chainId': {
+        type: 'number',
+        integer: true,
+        min: 1,
+        description: 'EIP-155 chain ID the collection is on. 1 is Ethereum mainnet.',
+    },
+    'users.tokenLogin.contract': {
+        type: 'string',
+        pattern: '^(0x[0-9a-fA-F]{40})?$',
+        patternHint: '0x and 40 hexadecimal digits',
+        description: 'Address of the ERC-721 contract whose tokens are accepted.',
+    },
+    'users.tokenLogin.rpcUrls': {
+        type: 'array',
+        description:
+            'JSON-RPC URLs of Ethereum nodes, https unless on this machine. With two or more, two have to agree on every answer.',
+    },
+    'users.tokenLogin.delegateRegistry': {
+        type: 'string',
+        pattern: '^(0x[0-9a-fA-F]{40})?$',
+        patternHint: '0x and 40 hexadecimal digits, or empty',
+        description:
+            'delegate.xyz v2 registry: a wallet the holder delegated the token to is accepted for it. Empty turns that off.',
+    },
+    'users.tokenLogin.exemptGroups': {
+        type: 'array',
+        description:
+            'Groups that log in without a token. The first account counts as a member of sysops.',
+    },
+    'users.tokenLogin.recheckMinutes': {
+        type: 'number',
+        integer: true,
+        min: 1,
+        description: 'How often a session checks that the token is still held.',
+    },
     'users.twoFactorAuth.method': {
         type: 'string',
         enum: OTP_METHODS,

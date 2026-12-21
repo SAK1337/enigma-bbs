@@ -582,6 +582,10 @@ ActivityPub  : ${apSettings.enabled ? 'enabled' : 'disabled'}`;
         }
 
         infoDump += `\nIdentities   : ${formatExternalIdentities(identities)}`;
+        const wallet = user.getProperty(UserProps.TokenLoginWallet);
+        if (wallet) {
+            infoDump += `\nLogin wallet : ${wallet}`;
+        }
         console.info(infoDump);
     });
 }
@@ -919,14 +923,21 @@ function removeIdentity(user) {
     const worldIdConfig = require('../config').get().users.worldId;
     const isWorldId =
         worldIdConfig && issuer === worldIdConfig.issuer.replace(/\/+$/, '');
-    const remove = isWorldId
-        ? cb =>
-              require('../world_id_verification').removeVerifiedIdentity(
-                  user,
-                  worldIdConfig,
-                  cb
-              )
-        : cb => UserExternalIdentity.unlinkIdentity(user.userId, issuer, cb);
+    const TokenLogin = require('../token_login');
+    let remove;
+    if (isWorldId) {
+        remove = cb =>
+            require('../world_id_verification').removeVerifiedIdentity(
+                user,
+                worldIdConfig,
+                cb
+            );
+    } else if (TokenLogin.isTokenIssuer(issuer)) {
+        //  the login wallet too: the next login links again
+        remove = cb => TokenLogin.clearLink(user.userId, cb);
+    } else {
+        remove = cb => UserExternalIdentity.unlinkIdentity(user.userId, issuer, cb);
+    }
 
     remove((err, removed) => {
         if (err) {
