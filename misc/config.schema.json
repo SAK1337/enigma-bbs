@@ -389,6 +389,63 @@
                     },
                     "additionalProperties": false
                 },
+                "tokenLogin": {
+                    "type": "object",
+                    "properties": {
+                        "enabled": {
+                            "description": "Nobody logs in without holding a token of the collection, except members of exemptGroups. With settings below missing or wrong, only they get in.",
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "chainId": {
+                            "description": "EIP-155 chain ID the collection is on. 1 is Ethereum mainnet.",
+                            "type": "integer",
+                            "minimum": 1,
+                            "default": 1
+                        },
+                        "contract": {
+                            "description": "Address of the ERC-721 contract whose tokens are accepted.",
+                            "type": "string",
+                            "pattern": "^(0x[0-9a-fA-F]{40})?$",
+                            "default": ""
+                        },
+                        "rpcUrls": {
+                            "description": "JSON-RPC URLs of Ethereum nodes, https unless on this machine. With two or more, two have to agree on every answer.",
+                            "type": "array",
+                            "default": []
+                        },
+                        "delegateRegistry": {
+                            "description": "delegate.xyz v2 registry: a wallet the holder delegated the token to is accepted for it. Empty turns that off.",
+                            "type": "string",
+                            "pattern": "^(0x[0-9a-fA-F]{40})?$",
+                            "default": "0x00000000000000447e69651d841bD8D104Bed493"
+                        },
+                        "exemptGroups": {
+                            "description": "Groups that log in without a token. The first account counts as a member of sysops.",
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "default": [
+                                "sysops"
+                            ]
+                        },
+                        "recheckMinutes": {
+                            "description": "How often a session checks that the token is still held.",
+                            "type": "integer",
+                            "minimum": 1,
+                            "default": 15
+                        },
+                        "pageTemplate": {
+                            "type": "string",
+                            "$comment": "Default: <installation directory>/www/token_login.template.html"
+                        }
+                    },
+                    "patternProperties": {
+                        "^_": true
+                    },
+                    "additionalProperties": false
+                },
                 "twoFactorAuth": {
                     "type": "object",
                     "properties": {

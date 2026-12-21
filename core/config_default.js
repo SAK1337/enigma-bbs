@@ -185,6 +185,34 @@ module.exports = () => {
                 },
             },
 
+            //
+            //  Token login: nobody logs in without holding a token of an
+            //  ERC-721 collection, shown by signing with the wallet. See
+            //  "Token login" in the security docs before enabling it.
+            //
+            tokenLogin: {
+                enabled: false,
+                chainId: 1, //  1: Ethereum mainnet
+                contract: '', //  address of the collection's contract
+
+                //  JSON-RPC URLs of Ethereum nodes on that chain. With two or
+                //  more, two have to agree on every answer.
+                rpcUrls: [],
+
+                //  delegate.xyz v2: a holder's other wallet can stand in for
+                //  the one the token is in. Empty: only the holding wallet.
+                delegateRegistry: '0x00000000000000447e69651d841bD8D104Bed493',
+
+                //  Members of these log in without a token. They are the way
+                //  in when the nodes are down or a wallet is lost. The first
+                //  account counts as one of 'sysops'.
+                exemptGroups: ['sysops'],
+
+                recheckMinutes: 15, //  is the token still there, during a session
+
+                pageTemplate: paths.join(__dirname, '../www/token_login.template.html'),
+            },
+
             twoFactorAuth: {
                 method: 'googleAuth',
 

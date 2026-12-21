@@ -736,6 +736,19 @@
 				}
 			}
 
+			userTokenLoginConfig: {
+				mci: {
+					VM1: {
+						width: 24
+						height: 2
+						focusTextStyle: upper
+						styleSGR1: |08
+					}
+					ET2: { width: 40 }
+					TL3: { width: 60 }
+				}
+			}
+
 			userWorldIdConfig: {
 				mci: {
 					VM1: {

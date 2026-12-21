@@ -6,6 +6,7 @@ const UserProps = require('./user_property.js');
 const { Errors, ErrorReasons } = require('./enig_error.js');
 const User = require('./user.js');
 const { completeLogin, transformFactor2Error } = require('./user_login.js');
+const TokenLogin = require('./token_login.js');
 const Config = require('./config.js').get;
 
 //  deps
@@ -746,6 +747,27 @@ function loginFactor2_OTP(client, token, cb) {
             //  and the User was reset): this one is not a second login
             if (!awaitingFactor2()) {
                 return cb(notAwaiting());
+            }
+            //  a token still has to be shown (see core/token_login.js): that
+            //  completes the login
+            if (user.pendingSteps) {
+                user.pendingSteps.delete('otp');
+                if (user.pendingSteps.size > 0) {
+                    return cb(null);
+                }
+            }
+            //
+            //  The token shown before this code takes effect only now. Asked
+            //  of the settings, not of the steps: a login under way when token
+            //  login is switched on has none for it. Without it, the login is
+            //  back to where it needs everything.
+            //
+            if (TokenLogin.mustProve(user)) {
+                const tokenErr = TokenLogin.commitHolding(client);
+                if (tokenErr) {
+                    user.pendingSteps = new Set([...TokenLogin.stepsFor(user), 'otp']);
+                    return cb(tokenErr);
+                }
             }
             user.authFactor = User.AuthFactors.Factor2;
             user.authenticated = true;

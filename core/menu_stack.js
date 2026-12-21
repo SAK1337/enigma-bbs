@@ -8,6 +8,7 @@ const { getResolvedSpec } = require('./menu_util.js');
 const { MenuFlags } = require('./menu_module.js');
 const InputCapture = require('./input_capture.js');
 const { View } = require('./view.js');
+const TokenLogin = require('./token_login.js');
 
 //  deps
 const _ = require('lodash');
@@ -109,6 +110,11 @@ module.exports = class MenuStack {
         }
         options = options || {};
 
+        //  a login that still needs its token gets no other menu
+        if (TokenLogin.isGated(this.client, name) && !this.client.clientEnded) {
+            return this._gotoTokenProof('login', name, options, cb);
+        }
+
         const currentModuleInfo = this.top();
 
         if (currentModuleInfo && name === currentModuleInfo.name) {
@@ -151,6 +157,11 @@ module.exports = class MenuStack {
             if (err) {
                 const errCb = cb || this.client.defaultHandlerMissingMod();
                 errCb(err);
+            } else if (
+                modInst.constructor.isUserApplication &&
+                TokenLogin.needsApplicationProof(this.client)
+            ) {
+                return this._gotoTokenProof('apply', name, options, cb);
             } else {
                 this.client.log.debug({ menuName: name }, 'Goto menu module');
 
@@ -238,6 +249,32 @@ module.exports = class MenuStack {
                 if (cb) {
                     cb(null);
                 }
+            }
+        });
+    }
+
+    //
+    //  Token login (see core/token_login.js): go to the proof screen instead of
+    //  |name|, which the caller gets to once they have shown their token. Every
+    //  menu change comes through goto(), so no menu of a board's own has to know
+    //  about it. If the proof screen cannot be shown the caller is hung up on.
+    //
+    _gotoTokenProof(purpose, name, options, cb) {
+        const top = this.top();
+        if (top && TokenLogin.ProofMenu === top.name) {
+            if (cb) {
+                return cb(Errors.AccessDenied('A token has to be shown first'));
+            }
+            return;
+        }
+
+        TokenLogin.beginProof(this.client, purpose, { name, options });
+        this.goto(TokenLogin.ProofMenu, { menuFlags: [MenuFlags.NoHistory] }, err => {
+            if (err && !this.client.clientEnded) {
+                TokenLogin.refuseConnection(this.client, err);
+            }
+            if (cb) {
+                return cb(err);
             }
         });
     }

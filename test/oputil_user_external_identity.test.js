@@ -152,6 +152,48 @@ describe('oputil user external identities', function () {
             });
         });
 
+        it('shows a login wallet, and removes it with the token', function () {
+            const tokenIssuer = `eip155:1/erc721:0x${'c0'.repeat(20)}`;
+            const wallet = `0x${'aA'.repeat(20)}`;
+            withUserDb(root, db => {
+                const { id } = db.prepare(`SELECT id FROM user;`).get();
+                db.prepare(
+                    `INSERT INTO user_property (user_id, prop_name, prop_value)
+                    VALUES (?, 'token_login_wallet', ?);`
+                ).run(id, wallet);
+                db.prepare(
+                    `INSERT INTO user_external_identity
+                        (issuer, subject, user_id, assurance, linked_at)
+                    VALUES (?, '18', ?, 'holder', ?);`
+                ).run(tokenIssuer, id, LINKED_AT);
+            });
+
+            const info = oputil(root, ['user', 'info', 'linked-user']);
+            assert.ok(info.out.includes(tokenIssuer), info.out);
+            assert.ok(info.out.includes(`Login wallet : ${wallet}`), info.out);
+
+            const remove = () =>
+                oputil(root, ['user', 'remove-identity', 'linked-user', tokenIssuer]);
+            const removed = remove();
+            assert.equal(removed.code, 0, removed.out);
+            withUserDb(root, db => {
+                const links = db.prepare(`SELECT * FROM user_external_identity;`).all();
+                assert.deepEqual(
+                    links.map(l => l.issuer),
+                    [ISSUER]
+                );
+                assert.deepEqual(
+                    db
+                        .prepare(
+                            `SELECT * FROM user_property WHERE prop_name = 'token_login_wallet';`
+                        )
+                        .all(),
+                    []
+                );
+            });
+            assert.notEqual(remove().code, 0, 'nothing left to remove');
+        });
+
         it('exits with an error when the account has no identity from the issuer', function () {
             const otherIssuer = 'https://other-issuer.example';
             const result = oputil(root, [

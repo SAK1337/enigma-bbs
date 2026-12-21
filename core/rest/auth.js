@@ -4,6 +4,7 @@ const { dbs } = require('../database');
 const Config = require('../config').get;
 const User = require('../user');
 const UserProps = require('../user_property');
+const TokenLogin = require('../token_login');
 
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
@@ -59,6 +60,14 @@ function getOrCreateJwtSecret() {
 function _isAccountActive(user) {
     const status = parseInt(user.getProperty(UserProps.AccountStatus), 10);
     return User.AccountStatus.active === status;
+}
+
+//
+//  An account that has to show a token at each login (users.tokenLogin) cannot
+//  use the API: there is no way to show one here.
+//
+function _mayUseApi(user) {
+    return _isAccountActive(user) && !TokenLogin.mustProve(user);
 }
 
 function _hashToken(token) {
@@ -136,8 +145,8 @@ function rotateRefreshToken(rawRefresh, cb) {
             return cb(err || new Error('User not found'));
         }
 
-        if (!_isAccountActive(user)) {
-            return cb(new Error('Account is not active'));
+        if (!_mayUseApi(user)) {
+            return cb(new Error('Account may not use the API'));
         }
 
         //  groups are re-read from the user record on every refresh
@@ -200,7 +209,7 @@ function _verifyApiKey(keyHeader, cb) {
     }
 
     User.getUser(row.user_id, (err, user) => {
-        if (err || !user || !_isAccountActive(user)) {
+        if (err || !user || !_mayUseApi(user)) {
             return cb(null, null);
         }
 

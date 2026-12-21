@@ -1,0 +1,17 @@
+[0m[36m+-----------------------------------------------------------------------------+
+|                                 TOKEN LOGIN                                 |
++-----------------------------------------------------------------------------+[0m
+
+  Status: %TL3
+
+  Password:
+
+  %ET2
+
+  Choose an action:
+  %VM1
+
+
+  You log in with the wallet above. To use another one, or another token,
+  enter your password: the new wallet signs next, and has to hold the token.
+[36m  ESC: cancel[0m

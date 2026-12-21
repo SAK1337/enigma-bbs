@@ -201,6 +201,11 @@
                     ]
                 }
                 {
+                    //  the wallet and token used to log in (users.tokenLogin)
+                    value: { command: "TOKEN" }
+                    action: @menu:userTokenLoginConfig
+                }
+                {
                     value: { command: "WORLD" }
                     action: [
                         {
@@ -987,6 +992,60 @@
 
         userTwoFactorAuthOTPConfigShowDetails: {
             desc: 2FA/OTP Details
+            module: show_art
+            config: {
+                pause: true
+                method: extraArgs
+            }
+        }
+
+        userTokenLoginConfig: {
+            desc: Token Login
+            module: user_token_login_config
+            art: TOKENCFG
+            form: {
+                0: {
+                    mci: {
+                        VM1: {
+                            argName: action
+                            focus: true
+                            items: [
+                                "change wallet or token"
+                                "cancel"
+                            ]
+                            submit: true
+                        }
+                        ET2: {
+                            argName: password
+                            password: true
+                            maxLength: @config:users.passwordMax
+                        }
+                        TL3: {
+                            argName: statusText
+                            focus: false
+                        }
+                    }
+
+                    submit: {
+                        *: [
+                            {
+                                value: { action: 0 }
+                                action: @method:changeLink
+                            }
+                            {
+                                value: { action: 1 }
+                                action: @systemMethod:prevMenu
+                            }
+                        ]
+                    }
+
+                    actionKeys: @reference:common.escToPrev
+                }
+            }
+        }
+
+        userTokenLoginShowDetails: {
+            desc: Token Login Details
             module: show_art
             config: {
                 pause: true

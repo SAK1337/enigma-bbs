@@ -5,6 +5,7 @@
 const logger = require('./logger.js');
 const Events = require('./events.js');
 const UserProps = require('./user_property.js');
+const TokenLogin = require('./token_login.js');
 
 //  deps
 const _ = require('lodash');
@@ -183,7 +184,11 @@ function removeClient(client) {
             `Client disconnected from node ${client.node}`
         );
 
-        if (client.user && client.user.isValid()) {
+        //  no logoff for a caller whose login was never announced: see userLogin()
+        const wasLoggedIn = !(
+            client.preLoginState && client.preLoginState.loginEventPending
+        );
+        if (wasLoggedIn && client.user && client.user.isValid()) {
             const minutesOnline = moment().diff(
                 moment(client.user.properties[UserProps.LastLoginTs]),
                 'minutes'
@@ -207,7 +212,9 @@ function isClientConnected(client) {
 }
 
 function getConnectionByUserId(userId) {
-    return getActiveConnections(AllConnections).find(ac => userId === ac.user.userId);
+    return getActiveConnections(AllConnections).find(
+        ac => userId === ac.user.userId && !TokenLogin.isUnfinished(ac.user)
+    );
 }
 
 function getConnectionByNodeId(nodeId) {

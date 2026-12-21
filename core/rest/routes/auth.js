@@ -15,6 +15,7 @@ const User = require('../../user');
 const UserProps = require('../../user_property');
 const { ErrorReasons } = require('../../enig_error');
 const { verifyFactor2_OTP } = require('../../user_2fa_otp');
+const TokenLogin = require('../../token_login');
 const Config = require('../../config').get;
 const { isTooLarge } = require('../../http_body');
 
@@ -343,11 +344,14 @@ function _loginHandler(req, resp, webServer, log) {
             //
             //  A right password for an account with a second factor: no
             //  tokens yet, a challenge to send back with the code instead.
+            //  One that has to show a token (users.tokenLogin) gets no further:
+            //  a code from an authenticator does not stand in for it.
             //
             if (!user.authenticated) {
                 if (
                     User.AuthFactors.Factor1 !== user.authFactor ||
-                    !user.getProperty(UserProps.AuthFactor2OTP)
+                    !user.getProperty(UserProps.AuthFactor2OTP) ||
+                    TokenLogin.mustProve(user)
                 ) {
                     log.info({ username }, 'REST API login failed');
                     return badCredentials(resp);
@@ -444,6 +448,12 @@ function _loginOtpHandler(req, resp, webServer, log) {
                     { userId: entry.userId, error: getErr?.message },
                     'REST API login: could not load the account for its second factor'
                 );
+                return badCredentials(resp);
+            }
+
+            //  token login was switched on since the challenge was made
+            if (TokenLogin.mustProve(user)) {
+                settleAttempt('other');
                 return badCredentials(resp);
             }
 

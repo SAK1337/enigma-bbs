@@ -19,6 +19,7 @@ const {
     getSuitableMessageConfAndAreaTags,
 } = require('./message_area.js');
 const { getFileAreaByTag, getDefaultFileAreaTag } = require('./file_base_area.js');
+const TokenLogin = require('./token_login.js');
 
 //  deps
 const async = require('async');
@@ -176,13 +177,17 @@ function userLogin(client, username, password, options, cb) {
         const user = client.user;
 
         //
-        //  Ensure this user is not already logged in.
+        //  Ensure this user is not already logged in. Somebody who still has
+        //  to show a token is not: they may have no more than the password,
+        //  and must not keep the user out with it. The first to show one gets
+        //  in (see commitHolding() in core/token_login.js).
         //
         const existingClientConnection = clientConnections.find(cc => {
             return (
                 user !== cc.user && //  not current connection
-                user.userId === cc.user.userId
-            ); //  ...but same user
+                user.userId === cc.user.userId && //  ...but same user
+                !TokenLogin.isUnfinished(cc.user)
+            );
         });
 
         if (existingClientConnection) {
@@ -242,7 +247,13 @@ function userLogin(client, username, password, options, cb) {
                     preLogin.applied = { log: client.log };
                 }
                 applyLogin(client, user);
-                Events.emit(Events.getSystemEvents().UserLogin, { user });
+                //  with a token still to come, a password alone is no login
+                //  to tell anyone about: see completeLogin()
+                if (TokenLogin.isProofPending(user)) {
+                    preLogin.loginEventPending = true;
+                } else {
+                    Events.emit(Events.getSystemEvents().UserLogin, { user });
+                }
                 return cb(null);
             }
 
@@ -279,7 +290,11 @@ function applyLogin(client, user) {
         username: user.username,
     });
 
-    client.log.info(`User "${user.username}" successfully logged in`);
+    client.log.info(
+        TokenLogin.isProofPending(user)
+            ? `User "${user.username}" has yet to show a token`
+            : `User "${user.username}" successfully logged in`
+    );
 
     setClientTheme(client, user.properties[UserProps.ThemeId]);
 }
@@ -424,9 +439,14 @@ function completeLogin(client, cb) {
         }
         //  the login can no longer fail: nothing to put back, and the
         //  failed login attempts on the connection start again (#1274)
+        const loginEventPending = _.get(client, 'preLoginState.loginEventPending');
         delete client.preLoginState;
         delete client.sessionFailedLoginAttempts;
         delete client.sessionFailedFactor2Attempts;
+        if (loginEventPending) {
+            client.log.info(`User "${user.username}" successfully logged in`);
+            Events.emit(Events.getSystemEvents().UserLogin, { user });
+        }
         return cb(null);
     });
 }

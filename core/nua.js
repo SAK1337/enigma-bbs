@@ -9,6 +9,7 @@ const login = require('./system_menu_method.js').login;
 const messageArea = require('./message_area.js');
 const { getISOTimestampString } = require('./database.js');
 const UserProps = require('./user_property.js');
+const TokenLogin = require('./token_login.js');
 
 //  deps
 const _ = require('lodash');
@@ -72,6 +73,21 @@ exports.getModule = class NewUserAppModule extends MenuModule {
             //  Submit handlers
             //
             submitApplication: function (formData, extraArgs, cb) {
+                //  with token login, the token shown before this form counts
+                //  for one account, and has to be there still
+                TokenLogin.beginApplication(self.client, err => {
+                    if (err) {
+                        self.client.log.info(
+                            { error: err.message },
+                            'Application refused: no token for it'
+                        );
+                        return self.gotoMenuOrPrev(extraArgs.error, {}, cb);
+                    }
+                    return self.menuMethods.createApplicant(formData, extraArgs, cb);
+                });
+            },
+
+            createApplicant: function (formData, extraArgs, cb) {
                 const newUser = new User();
 
                 newUser.username = formData.value.username;
@@ -141,6 +157,19 @@ exports.getModule = class NewUserAppModule extends MenuModule {
                     sessionId: self.client.session.uniqueId, //  used for events/etc.
                 };
                 newUser.create(createUserInfo, err => {
+                    //  links the account to its token
+                    const linkErr = TokenLogin.endApplication(
+                        self.client,
+                        err ? null : newUser
+                    );
+                    if (linkErr) {
+                        //  the first login asks for a token again
+                        self.client.log.warn(
+                            { error: linkErr.message, userId: newUser.userId },
+                            'New user could not be linked to their token'
+                        );
+                    }
+
                     if (err) {
                         self.client.log.warn(
                             { error: err, username: formData.value.username },
@@ -174,6 +203,11 @@ exports.getModule = class NewUserAppModule extends MenuModule {
                 });
             },
         };
+    }
+
+    //  With token login, a token is shown before this form: see MenuStack.goto()
+    static get isUserApplication() {
+        return true;
     }
 
     mciReady(mciData, cb) {

@@ -37,6 +37,8 @@
     ],
     "dependencies": {
         "@breejs/later": "4.2.0",
+        "@noble/curves": "1.9.7",
+        "@noble/hashes": "1.8.0",
         "@otplib/core": "13.6.0",
         "@otplib/hotp": "13.6.0",
         "@otplib/plugin-crypto-node": "13.6.0",

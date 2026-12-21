@@ -173,6 +173,76 @@ login: {
 }
 ```
 
+## Token login
+
+Token login limits a board to people who hold a token of an ERC-721 collection (an NFT). With it on, a login is complete only once both are true:
+
+1. The account's **login wallet** has signed for this login.
+2. That wallet **holds the account's token now**, or its owner has delegated the token to it with [delegate.xyz](https://delegate.xyz).
+
+This is in addition to the password or SSH key, and to 2FA/OTP if the account has it.
+
+:::caution
+While it is on, nobody gets in without a token except members of `exemptGroups`. That includes everyone when a setting is missing, the menu entry is missing, or no Ethereum node answers. Keep the sysop exempt, and give that account [2FA](#two-factor-authentication-via-one-time-password), because a password is all it needs otherwise.
+:::
+
+### What callers see
+
+The board shows a QR code and an address. The caller opens it in a browser with a wallet, or in a wallet's own browser on a phone, checks that the page shows the same code as the terminal, and signs. The page then shows a four digit number to type at the terminal. Signing is free and is not a transaction.
+
+* **An account without a wallet** is asked for the number of a token first, and is linked to it and to the wallet that signs. This needs a secure connection (SSH, or a WebSocket over TLS).
+* **New users** show their token before they get the application form. The first account on a new board does not have to.
+* **Each token** can have one account, so the board has at most as many members as the collection has tokens.
+* **During a session** the token is checked every `recheckMinutes`. If it has gone, the caller is told and disconnected. A node that does not answer ends no session.
+
+An account belongs to its wallet, not to the token. Whoever buys a token does not get the seller's account, even with the password. The buyer links the token to an account of their own, and the seller can log in again once they hold another token. A wallet or token can be changed with the `TOKEN` main menu command, which asks for the password.
+
+### Configuration
+
+```hjson
+users: {
+    tokenLogin: {
+        enabled: true
+        chainId: 1
+        contract: "0x..."
+        rpcUrls: [
+            "@environment:ETH_RPC_1"
+            "@environment:ETH_RPC_2"
+            "@environment:ETH_RPC_3"
+        ]
+    }
+}
+```
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `enabled` | `false` | Requires a token to log in. |
+| `chainId` | `1` | Chain the collection is on (1 is Ethereum mainnet). A node on another chain is not used. |
+| `contract` | `""` | Address of the ERC-721 contract. |
+| `rpcUrls` | `[]` | JSON-RPC URLs of Ethereum nodes. They must use `https`, except for a node on the same machine. |
+| `delegateRegistry` | delegate.xyz v2 | Registry used for delegated tokens. Empty accepts only the wallet that holds the token. |
+| `exemptGroups` | `[ "sysops" ]` | Groups that log in without a token. The first account counts as a member of `sysops`. |
+| `recheckMinutes` | `15` | How often a session is checked. |
+
+With two or more nodes, two have to agree on every answer. Use three from different providers: then one can be down, or wrong, without anyone noticing. A node decides only who holds a token. It cannot let anyone into somebody else's account, except where that account's wallet is a smart contract, whose signatures only the chain can check.
+
+Callers sign on a page of the board's [web server](../servers/contentservers/web-server.md), so it has to be enabled and reachable at an `https` address. Behind a reverse proxy, set `contentServers.web.overrideUrlPrefix` to that address, and `contentServers.web.proxied: true` so that rate limits are per visitor rather than for everyone together.
+
+### What it does not cover
+
+* **NNTP and the REST API** have no way to show a token. Logins, API keys and refresh tokens are refused for accounts that need one; access tokens already issued run out within 15 minutes.
+* **Areas made public** through NNTP, Gopher or the web can still be read without logging in.
+* **Telnet is not encrypted.** The login is safe from being replayed, but somebody on the way can still read or take over the session. Require a secure connection (`SC`) for anything that matters.
+* **The first login of an account that has no wallet yet** needs only its password, its 2FA code if it has one, and any token. Enable token login before giving out accounts, or have existing users log in soon after.
+* **A holder who is tricked while logging in.** A fake board, or a copy of the signing page, can pass on what the holder does as they do it and get in as them. Callers should check the address of the page, and stop if their wallet warns that the message is for another site.
+* **Sessions already open** when token login is switched on are not checked. Restart the board, or disconnect them.
+
+### Lost wallets
+
+`./oputil.js user remove-identity USERNAME eip155:1/erc721:0x...` removes the wallet and the token from an account. Its next login links new ones. `./oputil.js user info USERNAME` shows both the issuer to give and the wallet.
+
+New installations receive the menu entries automatically. Existing boards must copy them, as described in [Upgrading](../admin/upgrading.md).
+
 ## World ID verification
 
 World ID verification lets a logged-in user prove that their account belongs to a verified person. A successful verification links the World identity to the account and adds the account to a group, which you can use in [ACS](acs.md) rules such as `GM[humans]`. Verification does not change how the user logs in.

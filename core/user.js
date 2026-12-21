@@ -12,6 +12,7 @@ const UserProps = require('./user_property.js');
 const Log = require('./logger.js').log;
 const StatLog = require('./stat_log.js');
 const LoginLimiter = require('./login_limiter.js');
+const TokenLogin = require('./token_login.js');
 const { generateActorKeyPair } = require('./activitypub/key_pair.js');
 
 //  deps
@@ -71,6 +72,13 @@ module.exports = class User {
         this.groups = []; //  group membership(s)
         this.authFactor = User.AuthFactors.None;
         this.statusFlags = User.StatusFlags.None;
+
+        //
+        //  What a login still needs once its password or key is accepted:
+        //  'otp' (a one-time password), 'wallet' and 'token' (see
+        //  core/token_login.js). The user is authenticated when none is left.
+        //
+        this.pendingSteps = new Set();
     }
 
     //  static property accessors
@@ -151,6 +159,7 @@ module.exports = class User {
         this.groups = [];
         this.authFactor = User.AuthFactors.None;
         this.statusFlags = User.StatusFlags.None;
+        this.pendingSteps = new Set();
         delete this.authenticated;
         delete this.sessionId;
     }
@@ -1176,11 +1185,14 @@ module.exports = class User {
                     self.authFactor = User.AuthFactors.Factor1;
 
                     //
-                    //  If 2FA/OTP is required, this user is not quite authenticated yet.
+                    //  If 2FA/OTP or a token is required, this user is not quite
+                    //  authenticated yet.
                     //
-                    self.authenticated = !(self.getProperty(UserProps.AuthFactor2OTP)
-                        ? true
-                        : false);
+                    self.pendingSteps = new Set(TokenLogin.stepsFor(self));
+                    if (self.getProperty(UserProps.AuthFactor2OTP)) {
+                        self.pendingSteps.add('otp');
+                    }
+                    self.authenticated = 0 === self.pendingSteps.size;
 
                     const done = () => {
                         if (tempAuthInfo.needsRehash) {
