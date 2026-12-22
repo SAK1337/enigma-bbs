@@ -16,6 +16,7 @@ const User = require('../../user.js');
 const ACS = require('../../acs.js');
 const { stripAllControlCodes } = require('../../string_util.js');
 const WalletSshKey = require('../../wallet_ssh_key.js');
+const TokenLogin = require('../../token_login.js');
 
 //  deps
 const ssh2 = require('ssh2');
@@ -645,6 +646,41 @@ function SSHClient(clientConn, connInfo) {
             return safeContextAccept();
         }
 
+        //
+        //  users.tokenLogin.proofFirst: no password is looked at here. A
+        //  public key logs in as ever: one the account's wallet approved, or
+        //  the account's own. Any other caller is let in as nobody, to show a
+        //  token at the proof screen, which says whose account it is. The
+        //  username sent is not used for that, and a password sent with it
+        //  is not read. A request with no method is refused with the list,
+        //  so a client offers its keys before it gets here.
+        //
+        if (TokenLogin.isProofFirst()) {
+            const acceptNotLoggedIn = () => {
+                //  logged in by a request before this one: nothing to add
+                if (!(self.user.userId > 0)) {
+                    self.isNotLoggedIn = true;
+                    self.log.info(
+                        { username, method: ctx.method, ip: self.remoteAddress },
+                        'SSH caller let in without a login, to show a token'
+                    );
+                }
+                return acceptLogin();
+            };
+
+            switch (ctx.method) {
+                case 'publickey':
+                    return authWithPubKey();
+
+                case 'password':
+                case 'keyboard-interactive':
+                    return acceptNotLoggedIn();
+
+                default:
+                    return safeContextReject(SSHClient.ValidAuthMethods);
+            }
+        }
+
         switch (ctx.method) {
             case 'password':
                 return authWithPassword();
@@ -779,9 +815,21 @@ function SSHClient(clientConn, connInfo) {
                 }
 
                 //  we're ready!
-                const firstMenu = self.isNewUser
-                    ? Config().loginServers.ssh.firstMenuNewUser
-                    : Config().loginServers.ssh.firstMenu;
+                const servers = Config().loginServers;
+                let firstMenu = self.isNewUser
+                    ? servers.ssh.firstMenuNewUser
+                    : servers.ssh.firstMenu;
+                //
+                //  users.tokenLogin.proofFirst: nobody is logged in on this
+                //  connection yet, so it starts where a login is offered, as
+                //  a telnet caller does, not where a logged in one goes on
+                //
+                if (self.isNotLoggedIn && !(self.user.userId > 0)) {
+                    firstMenu =
+                        servers.ssh.firstMenuNotLoggedIn ||
+                        _.get(servers, 'telnet.firstMenu') ||
+                        firstMenu;
+                }
                 self.emit('ready', { firstMenu: firstMenu });
             });
 

@@ -56,6 +56,34 @@ function userLogin(client, username, password, options, cb) {
     };
 
     authInfo.type = options.authType || User.AuthFactor1Types.Password;
+
+    //
+    //  users.tokenLogin.proofFirst: no password is looked at for an account
+    //  until a token shown on this connection has led to it. Refused before
+    //  the account is read, so it says nothing about the account or the
+    //  password and does not count toward locking it; it does count toward
+    //  users.failedLogin.disconnect, as any failed attempt on the connection.
+    //
+    if (
+        User.AuthFactor1Types.Password === authInfo.type &&
+        !TokenLogin.mayUsePassword(client, username)
+    ) {
+        return setImmediate(() => {
+            if (client.clientEnded) {
+                return cb(abandonLogin(client, username));
+            }
+            return cb(
+                transformLoginError(
+                    Errors.BadLogin(
+                        'A token has to be shown before a password',
+                        ErrorReasons.NotAllowed
+                    ),
+                    client,
+                    username
+                )
+            );
+        });
+    }
     authInfo.pubKey = options.ctx;
 
     //  the per-address limit on password checks (see core/login_limiter.js):
@@ -342,6 +370,20 @@ function checkSSHPubKey(client, username, pubKey, cb) {
         }
 
         if (err) {
+            //
+            //  users.tokenLogin.proofFirst: a key that is no account's is how
+            //  every caller without one starts, and they are let in to show
+            //  a token whatever they offer (see core/servers/login/ssh.js).
+            //  A client with a few keys must not run out of attempts on the
+            //  way there, so asking counts toward nothing.
+            //
+            if (TokenLogin.isProofFirst()) {
+                client.log.debug(
+                    { username, ip: client.remoteAddress, reason: err.message },
+                    'SSH public key is not one that logs in'
+                );
+                return cb(err);
+            }
             return cb(transformLoginError(err, client, username));
         }
 

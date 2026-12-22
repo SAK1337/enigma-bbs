@@ -812,6 +812,313 @@ describe('token login', () => {
         });
     });
 
+    describe('the token before the password (proofFirst)', () => {
+        const identify = (client, tokenId) =>
+            new Promise(resolve =>
+                TokenLogin.identify(client, tokenId, (err, account) =>
+                    resolve(err || account)
+                )
+            );
+        const loginForm = {
+            form: {
+                0: { submit: { '*': [{ value: {}, action: '@systemMethod:login' }] } },
+            },
+        };
+
+        //  an account that logs in with |wallet| and |tokenId|
+        async function account(userId, name, wallet, tokenId) {
+            db.prepare('INSERT INTO user VALUES (?, ?)').run(userId, name);
+            const client = makeClient(userId);
+            prove(client, wallet);
+            assert.equal(await link(client, tokenId), null);
+        }
+
+        //  somebody who has named no account, with |wallet| proven
+        function caller(wallet) {
+            const client = makeClient(0);
+            prove(client, wallet, 'identify');
+            return client;
+        }
+
+        beforeEach(() => {
+            settings().proofFirst = true;
+            db.exec(`INSERT INTO user VALUES (1, 'theop')`);
+        });
+
+        it('is off unless asked for, and off with token login', () => {
+            assert.equal(TokenLogin.isProofFirst(), true);
+            settings().proofFirst = false;
+            assert.equal(TokenLogin.isProofFirst(), false);
+            delete settings().proofFirst;
+            assert.equal(TokenLogin.isProofFirst(), false);
+            //  as for |enabled|: a typo is not "off"
+            settings().proofFirst = 'ture';
+            assert.equal(TokenLogin.isProofFirst(), true);
+            settings().enabled = false;
+            assert.equal(TokenLogin.isProofFirst(), false);
+        });
+
+        it('knows a login form by what it submits to, whatever it is called', () => {
+            assert.equal(TokenLogin.isLoginForm(loginForm), true);
+            assert.equal(
+                TokenLogin.isLoginForm({ submit: [{ action: '@systemMethod:login' }] }),
+                true
+            );
+            assert.equal(
+                TokenLogin.isLoginForm({
+                    form: {
+                        0: { submit: { '*': [{ action: '@systemMethod:logoff' }] } },
+                    },
+                }),
+                false
+            );
+            assert.equal(
+                TokenLogin.isLoginForm({ desc: '@systemMethod:login', art: 'LOGIN' }),
+                false
+            );
+            assert.equal(TokenLogin.isLoginForm({}), false);
+            assert.equal(TokenLogin.isLoginForm(undefined), false);
+        });
+
+        it('sends a caller to show a token before a login form, and no other menu', async () => {
+            owners[18] = Alice;
+            await account(2, 'alice', Alice, '18');
+            const client = makeClient(0);
+            assert.equal(TokenLogin.needsIdentityProof(client, loginForm), true);
+            assert.equal(TokenLogin.needsIdentityProof(client, { art: 'MATRIX' }), false);
+            //  not somebody logged in, or half way: the gate has those
+            assert.equal(TokenLogin.needsIdentityProof(makeClient(2), loginForm), false);
+
+            prove(client, Alice, 'identify');
+            assert.equal(TokenLogin.needsIdentityProof(client, loginForm), true);
+            assert.equal((await identify(client, '18')).username, 'alice');
+            assert.equal(TokenLogin.needsIdentityProof(client, loginForm), false);
+
+            settings().proofFirst = false;
+            assert.equal(TokenLogin.needsIdentityProof(makeClient(0), loginForm), false);
+        });
+
+        it('a password is looked at for the account the token led to, and no other', async () => {
+            owners[18] = Alice;
+            owners[19] = Bob;
+            await account(2, 'alice', Alice, '18');
+            await account(3, 'bob', Bob, '19');
+
+            const client = makeClient(0);
+            ['alice', 'bob', 'theop', 'nobody'].forEach(name =>
+                assert.equal(TokenLogin.mayUsePassword(client, name), false)
+            );
+            prove(client, Alice, 'identify');
+            assert.equal(TokenLogin.mayUsePassword(client, 'alice'), false);
+
+            assert.deepEqual(await identify(client, '18'), {
+                userId: 2,
+                username: 'alice',
+                tokenId: '18',
+            });
+            assert.deepEqual(TokenLogin.getIdentified(client), {
+                userId: 2,
+                username: 'alice',
+                tokenId: '18',
+            });
+            assert.equal(TokenLogin.mayUsePassword(client, 'alice'), true);
+            assert.equal(TokenLogin.mayUsePassword(client, 'ALICE'), true);
+            ['bob', 'theop', 'nobody', '', undefined].forEach(name =>
+                assert.equal(TokenLogin.mayUsePassword(client, name), false)
+            );
+            //  on that connection only
+            assert.equal(TokenLogin.mayUsePassword(makeClient(0), 'alice'), false);
+
+            settings().proofFirst = false;
+            assert.equal(TokenLogin.mayUsePassword(makeClient(0), 'bob'), true);
+        });
+
+        it('needs a wallet proven for this, on this connection', async () => {
+            owners[18] = Alice;
+            await account(2, 'alice', Alice, '18');
+            assert.ok((await identify(makeClient(0), '18')) instanceof Error);
+            //  not one proven for something else
+            const applicant = makeClient(0);
+            prove(applicant, Alice, 'apply');
+            assert.ok((await identify(applicant, '18')) instanceof Error);
+            assert.equal(TokenLogin.getIdentified(applicant), null);
+        });
+
+        it('refuses a wallet without the token, and says so apart from a node that is down', async () => {
+            owners[17] = Alice;
+            owners[18] = Bob;
+            await account(2, 'alice', Alice, '17');
+            const client = caller(Alice);
+            const notHeld = await identify(client, '18');
+            assert.equal(notHeld.reasonCode, ErrorReasons.DoesNotExist);
+            assert.equal(TokenLogin.getIdentified(client), null);
+            assert.equal(TokenLogin.mayUsePassword(client, 'alice'), false);
+
+            nodeDown = true;
+            const down = await identify(client, '18');
+            assert.ok(down instanceof Error);
+            assert.notEqual(down.reasonCode, ErrorReasons.DoesNotExist);
+            assert.equal(TokenLogin.getIdentified(client), null);
+        });
+
+        it('the wallet says whose account it is, also with another of its tokens', async () => {
+            owners[18] = Alice;
+            owners[30] = Alice;
+            await account(2, 'alice', Alice, '18');
+            const client = caller(Alice);
+            assert.equal((await identify(client, '30')).userId, 2);
+            assert.equal(TokenLogin.getIdentified(client).tokenId, '30');
+        });
+
+        it('a token sold leads its buyer to no account, and not to the seller’s', async () => {
+            owners[18] = Alice;
+            await account(2, 'alice', Alice, '18');
+            owners[18] = Bob;
+
+            const buyer = caller(Bob);
+            assert.equal(await identify(buyer, '18'), null);
+            assert.equal(TokenLogin.getIdentified(buyer), null);
+            assert.equal(TokenLogin.mayUsePassword(buyer, 'alice'), false);
+
+            //  what the buyer proved counts for an application
+            TokenLogin.beginProof(buyer, 'apply', {});
+            assert.equal(TokenLogin.getProvenWallet(buyer), Bob);
+            assert.equal(await verify(buyer, '18'), null);
+
+            //  and the seller's wallet gets nowhere with it
+            const seller = caller(Alice);
+            assert.equal(
+                (await identify(seller, '18')).reasonCode,
+                ErrorReasons.DoesNotExist
+            );
+        });
+
+        it('the login that follows needs no second signature; another account’s does', async () => {
+            owners[18] = Alice;
+            owners[19] = Bob;
+            await account(2, 'alice', Alice, '18');
+            await account(3, 'bob', Bob, '19');
+
+            const client = caller(Alice);
+            await identify(client, '18');
+            client.user.userId = 2;
+            TokenLogin.beginProof(client, 'login', {});
+            assert.equal(TokenLogin.getProvenWallet(client), Alice);
+            assert.equal(await link(client, '18'), null);
+
+            const other = caller(Alice);
+            await identify(other, '18');
+            other.user.userId = 3;
+            TokenLogin.beginProof(other, 'login', {});
+            assert.equal(TokenLogin.getProvenWallet(other), null);
+        });
+
+        it('the login that follows is one made with the wallet, and only that one', async () => {
+            owners[18] = Alice;
+            await account(2, 'alice', Alice, '18');
+
+            const client = caller(Alice);
+            await identify(client, '18');
+            assert.equal(TokenLogin.signedBeforeLogin(client), false, 'no login yet');
+            client.user.userId = 2;
+            TokenLogin.beginProof(client, 'login', {});
+            assert.equal(TokenLogin.signedBeforeLogin(client), true);
+
+            //  not a login whose wallet was never asked to sign on the connection
+            const plain = makeClient(2);
+            TokenLogin.beginProof(plain, 'login', {});
+            assert.equal(TokenLogin.signedBeforeLogin(plain), false);
+            prove(plain, Alice);
+            assert.equal(TokenLogin.signedBeforeLogin(plain), false);
+
+            //  nor the login after an application, which says nothing today
+            owners[19] = Bob;
+            const applicant = makeClient(0);
+            prove(applicant, Bob, 'apply');
+            applicant.user.userId = 0;
+            TokenLogin.beginProof(applicant, 'login', {});
+            assert.equal(TokenLogin.signedBeforeLogin(applicant), false);
+        });
+
+        it('a token shown does not count for an application once it led to an account', async () => {
+            owners[18] = Alice;
+            await account(2, 'alice', Alice, '18');
+            const client = caller(Alice);
+            await identify(client, '18');
+            TokenLogin.beginProof(client, 'apply', {});
+            assert.equal(TokenLogin.getProvenWallet(client), null);
+        });
+
+        it('does not last longer than the wallet proof', async () => {
+            owners[18] = Alice;
+            await account(2, 'alice', Alice, '18');
+            const client = caller(Alice);
+            await identify(client, '18');
+            TokenLogin.getProof(client).provenAt -= 31 * 60 * 1000;
+            assert.equal(TokenLogin.getIdentified(client), null);
+            assert.equal(TokenLogin.mayUsePassword(client, 'alice'), false);
+            assert.equal(TokenLogin.needsIdentityProof(client, loginForm), true);
+            client.user.userId = 2;
+            TokenLogin.beginProof(client, 'login', {});
+            assert.equal(TokenLogin.getProvenWallet(client), null);
+        });
+
+        it('a wallet with two accounts: the token says which, or nothing does', async () => {
+            owners[18] = Alice;
+            owners[19] = Alice;
+            owners[30] = Alice;
+            await account(2, 'alice', Alice, '18');
+            await account(3, 'alias', Alice, '19');
+            assert.equal((await identify(caller(Alice), '19')).username, 'alias');
+            assert.equal((await identify(caller(Alice), '18')).username, 'alice');
+            const neither = await identify(caller(Alice), '30');
+            assert.ok(neither instanceof Error);
+            assert.match(neither.message, /more than one account/);
+        });
+
+        it('the wallet that signs may be any that holds the token, though it has an account', async () => {
+            owners[18] = Alice;
+            await account(2, 'alice', Alice, '18');
+            const client = makeClient(0);
+            TokenLogin.beginProof(client, 'identify', {});
+            const challenge = TokenLogin.startChallenge(client, {
+                wallet: null,
+                tokenId: '18',
+            });
+            assert.equal(challenge.purpose, 'identify');
+            const check = address =>
+                new Promise(resolve => challenge.checkWallet(address, resolve));
+            assert.equal(await check(Alice), null);
+            assert.ok((await check(Bob)) instanceof Error);
+
+            const text = await new Promise(resolve =>
+                TokenLogin.challenges.getMessage(challenge.code, Alice, (err, message) =>
+                    resolve(message)
+                )
+            );
+            assert.match(text, /Show token 18 to Test Board, node 1, to log in/);
+        });
+
+        it('knows the wallet on file for a token, for a connection anyone can change', async () => {
+            owners[18] = Alice;
+            await account(2, 'alice', Alice, '18');
+            assert.equal(TokenLogin.walletOnFileFor('18'), Alice);
+            assert.equal(TokenLogin.walletOnFileFor('19'), null);
+        });
+
+        it('an account made on the connection may log in there with its password', () => {
+            const client = makeClient(0);
+            TokenLogin.noteApplication(client, { userId: 9, username: 'Newcomer' });
+            assert.equal(TokenLogin.mayUsePassword(client, 'newcomer'), true);
+            assert.equal(TokenLogin.mayUsePassword(client, 'theop'), false);
+            assert.equal(TokenLogin.mayUsePassword(makeClient(0), 'newcomer'), false);
+            //  giving up on a proof does not take that away
+            TokenLogin.beginProof(client, 'identify', {});
+            TokenLogin.endProof(client);
+            assert.equal(TokenLogin.mayUsePassword(client, 'newcomer'), true);
+        });
+    });
+
     it('reads token numbers, and nothing else as one', () => {
         assert.equal(TokenLogin.parseTokenId(' #018 '), '18');
         assert.equal(TokenLogin.parseTokenId('0'), '0');

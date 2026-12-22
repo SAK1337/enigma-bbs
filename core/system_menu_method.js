@@ -9,7 +9,7 @@ const messageArea = require('./message_area.js');
 const { ErrorReasons } = require('./enig_error.js');
 const UserProps = require('./user_property.js');
 const { loginFactor2_OTP } = require('./user_2fa_otp.js');
-const { finishLogin } = require('./token_login.js');
+const { finishLogin, getIdentified } = require('./token_login.js');
 const UserTime = require('./user_time.js');
 const UserPreference = require('./user_preference.js');
 const Config = require('./config.js').get;
@@ -203,10 +203,16 @@ function loginStep(callingMenu, cb, step) {
 
 function login(callingMenu, formData, extraArgs, cb) {
     cb = cb || _.noop;
+    //
+    //  users.tokenLogin.proofFirst: a token shown on this connection says
+    //  whose password this is, whatever name is in the form. userLogin()
+    //  refuses any other account there.
+    //
+    const identified = getIdentified(callingMenu.client);
     return loginStep(callingMenu, cb, done =>
         userLogin(
             callingMenu.client,
-            formData.value.username,
+            identified ? identified.username : formData.value.username,
             formData.value.password,
             done
         )

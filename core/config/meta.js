@@ -305,6 +305,11 @@ module.exports = {
         description:
             'Groups that log in without a token. The first account counts as a member of sysops.',
     },
+    'users.tokenLogin.proofFirst': {
+        type: 'boolean',
+        description:
+            'A token is shown before any username or password is asked, and the account is the one it leads to. No password is checked before that, over SSH either. Members of exemptGroups without a token log in with an SSH public key only.',
+    },
     'users.tokenLogin.recheckMinutes': {
         type: 'number',
         integer: true,
@@ -1133,6 +1138,11 @@ module.exports = {
         type: 'string',
         description:
             'Menu entered when connecting as one of users.newUserNames; must name an entry in menu.hjson.',
+    },
+    'loginServers.ssh.firstMenuNotLoggedIn': {
+        type: 'string',
+        description:
+            'With users.tokenLogin.proofFirst: menu entered by a caller who is let in without a login, to show a token. Empty: loginServers.telnet.firstMenu.',
     },
     'loginServers.ssh.loginTimeoutSeconds': {
         type: 'number',

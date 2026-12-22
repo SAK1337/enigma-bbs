@@ -208,6 +208,15 @@ module.exports = () => {
                 //  account counts as one of 'sysops'.
                 exemptGroups: ['sysops'],
 
+                //  The token first: a caller shows a token before any
+                //  username or password is asked, and the account is the one
+                //  the token leads to. No password is looked at before that,
+                //  on any server: over SSH any username is let in to show a
+                //  token, and only a public key logs in at once. Members of
+                //  exemptGroups without a token then log in with an SSH
+                //  public key only. See "Token first" in the security docs.
+                proofFirst: false,
+
                 recheckMinutes: 15, //  is the token still there, during a session
 
                 //  Tiers: a view of the contract gives each token a tier,
@@ -392,6 +401,11 @@ module.exports = () => {
                 ),
                 firstMenu: 'sshConnected',
                 firstMenuNewUser: 'sshConnectedNewUser',
+
+                //  users.tokenLogin.proofFirst: where a caller who is let in
+                //  without a login starts. Empty: where telnet callers do
+                //  (loginServers.telnet.firstMenu), so they get the matrix.
+                firstMenuNotLoggedIn: '',
 
                 //
                 //  How long a connection may take to get from connecting to the

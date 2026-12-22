@@ -319,6 +319,16 @@ function _loginHandler(req, resp, webServer, log) {
         const { username, password } = body;
 
         //
+        //  users.tokenLogin.proofFirst: no password is looked at before a
+        //  token is shown, and there is no showing one here. Answered as a
+        //  wrong password is, for every account.
+        //
+        if (TokenLogin.isProofFirst()) {
+            log.info({ username }, 'REST API login refused: a token comes first');
+            return badCredentials(resp);
+        }
+
+        //
         //  Straight to the check, as for the other servers: a name that does
         //  not exist is looked up there, after the per-address wait
         //  (core/login_limiter.js), and answered as a wrong password is. A

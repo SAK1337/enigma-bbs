@@ -23,6 +23,8 @@ Refer to [Upgrading](https://enigma-bbs.github.io/admin/upgrading/) for the step
 
 _Notes for changes merged since the last release. They apply when you upgrade to the next release, or now if you track `master`._
 
+* **Token login can ask for the token before the password** (`users.tokenLogin.proofFirst`, off by default). No menu has to change. Before enabling it, give every account in `exemptGroups` an SSH public key (`./oputil.js user import-ssh-key USERNAME KEYFILE`): with it on, those accounts log in with a key only, over SSH no password is checked for anyone, and the REST API and NNTP take no password logins. See [Security](https://enigma-bbs.github.io/configuration/security/#token-first).
+
 * **Token login needs one new menu entry on existing boards.** It is off by default, and nothing changes until `users.tokenLogin.enabled` is `true`.
 
   **Action:** before enabling it, copy the `loginTokenProof` menu from `misc/menu_templates/login.in.hjson` into your board's menu configuration. No other menu has to change: the system goes there by itself. **Without that entry, a board with token login enabled hangs up on everyone but members of `exemptGroups`.** To let users change their wallet or token, also copy the `TOKEN` command and the `userTokenLoginConfig`, `userTokenLoginTerminals` and `userTokenLoginShowDetails` menus from `misc/menu_templates/main.in.hjson`, `TOKENCFG.ans`, and the `userTokenLoginConfig` customization in `art/themes/luciano_blocktronics/theme.hjson`. Then configure `users.tokenLogin` as described in [Security](https://enigma-bbs.github.io/configuration/security/#token-login).

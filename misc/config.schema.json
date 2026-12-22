@@ -430,6 +430,11 @@
                                 "sysops"
                             ]
                         },
+                        "proofFirst": {
+                            "description": "A token is shown before any username or password is asked, and the account is the one it leads to. No password is checked before that, over SSH either. Members of exemptGroups without a token log in with an SSH public key only.",
+                            "type": "boolean",
+                            "default": false
+                        },
                         "recheckMinutes": {
                             "description": "How often a session checks that the token is still held.",
                             "type": "integer",
@@ -931,6 +936,11 @@
                             "description": "Menu entered when connecting as one of users.newUserNames; must name an entry in menu.hjson.",
                             "type": "string",
                             "default": "sshConnectedNewUser"
+                        },
+                        "firstMenuNotLoggedIn": {
+                            "description": "With users.tokenLogin.proofFirst: menu entered by a caller who is let in without a login, to show a token. Empty: loginServers.telnet.firstMenu.",
+                            "type": "string",
+                            "default": ""
                         },
                         "loginTimeoutSeconds": {
                             "description": "Seconds a connection may take from connecting to reaching the shell (key exchange and login) before it is disconnected. 0 disables; at most 2147483 (about 24.8 days).",

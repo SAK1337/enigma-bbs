@@ -17,6 +17,7 @@ const {
     persistMessage,
 } = require('../../message_area.js');
 const User = require('../../user.js');
+const TokenLogin = require('../../token_login.js');
 const Errors = require('../../enig_error.js').Errors;
 const Message = require('../../message.js');
 const FTNAddress = require('../../ftn_address.js');
@@ -566,6 +567,19 @@ class NNTPServer extends NNTPServerBase {
         );
 
         return new Promise(resolve => {
+            //
+            //  users.tokenLogin.proofFirst: no password is looked at before
+            //  a token is shown, and there is no showing one here. Refused
+            //  as a wrong password is, for every account.
+            //
+            if (TokenLogin.isProofFirst()) {
+                this.log.info(
+                    { username, ip: this._address(session) },
+                    `NNTP login refused for "${username}": a token comes first, which NNTP cannot show`
+                );
+                return resolve(false);
+            }
+
             const user = new User();
             const authInfo = {
                 type: User.AuthFactor1Types.Password,
