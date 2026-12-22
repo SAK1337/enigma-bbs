@@ -30,6 +30,7 @@ const WalletProof = require('./wallet_proof.js');
 const { EthRpc, isAllowedRpcUrl } = require('./eth_rpc.js');
 const { TokenChallenges } = require('./token_challenge.js');
 const WalletSshKey = require('./wallet_ssh_key.js');
+const TokenTiers = require('./token_tiers.js');
 const { getBaseUrl } = require('./web_util.js');
 const { Errors, ErrorReasons } = require('./enig_error.js');
 
@@ -700,6 +701,11 @@ function takeHolding(client) {
 
     proof.holding = null;
     watchSession(client, holding);
+    //  a login that did not go through finishLogin() (a one-time code last,
+    //  say), or another wallet: the tier now rather than at the first check
+    if (TokenTiers.isEnabled() && !TokenTiers.hasTierFor(client, holding.wallet)) {
+        refreshTier(client, holding.wallet, () => {});
+    }
     return null;
 }
 
@@ -821,15 +827,47 @@ function finishLogin(client, cb) {
         if (!isAwaiting()) {
             return cb(notAwaiting());
         }
-        const commitErr = commitHolding(client);
-        if (commitErr) {
-            return cb(commitErr);
-        }
-        user.pendingSteps.clear();
-        user.authFactor = User.AuthFactors.Factor2;
-        user.authenticated = true;
-        return completeLogin(client, cb);
+        //  the caller's tier, if tiers are set up: before the menus, which it opens
+        return refreshTier(client, proof.holding.wallet, () => {
+            if (!isAwaiting()) {
+                return cb(notAwaiting());
+            }
+            const commitErr = commitHolding(client);
+            if (commitErr) {
+                return cb(commitErr);
+            }
+            user.pendingSteps.clear();
+            user.authFactor = User.AuthFactors.Factor2;
+            user.authenticated = true;
+            return completeLogin(client, cb);
+        });
     });
+}
+
+//
+//  Works out the caller's tier (users.tokenLogin.tiers) and keeps it with the
+//  session; then cb(). Not being able to is no reason to stop a login: the
+//  caller gets the areas that need no tier, or keeps the tier they had.
+//
+function refreshTier(client, wallet, cb) {
+    if (!TokenTiers.isEnabled()) {
+        return cb();
+    }
+    TokenTiers.refresh(
+        client,
+        { rpc: getRpc(), contract: settings().contract, wallet },
+        (err, tier) => {
+            if (err) {
+                client.log.warn(
+                    { error: err.message },
+                    'Token tier could not be worked out'
+                );
+            } else {
+                client.log.debug({ tier }, 'Token tier of the caller');
+            }
+            return cb();
+        }
+    );
 }
 
 //
@@ -885,7 +923,11 @@ function watchSession(client, holding) {
                 return schedule(Math.min(RecheckRetryMs, regularMs()));
             }
             if (holds) {
-                return schedule(regularMs());
+                return refreshTier(client, holding.wallet, () => {
+                    if (!isOver()) {
+                        schedule(regularMs());
+                    }
+                });
             }
             client.log.info(
                 { username: client.user.username, tokenId: holding.tokenId },
@@ -908,6 +950,13 @@ exports.logConfigProblem = () => {
         log().error(
             { problem },
             'Token login is enabled but not set up: only exempt groups can log in'
+        );
+    }
+    const tierProblem = isEnabled() && TokenTiers.getConfigProblem();
+    if (tierProblem) {
+        log().error(
+            { problem: tierProblem },
+            'Token tiers are not set up: no caller gets a tier'
         );
     }
 };

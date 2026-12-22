@@ -236,10 +236,48 @@ users: {
 | `exemptGroups` | `[ "sysops" ]` | Groups that log in without a token. The first account counts as a member of `sysops`. |
 | `recheckMinutes` | `15` | How often a session is checked. |
 | `rememberKeyDays` | `90` | How long an approved SSH key can log in. `0` never offers to remember one, and stops those approved from working. |
+| `tiers` | not set | Gives callers a tier for [ACS](acs.md): see [Token tiers](#token-tiers). |
 
 With two or more nodes, two have to agree on every answer. Use three from different providers: then one can be down, or wrong, without anyone noticing. A node decides only who holds a token. It cannot let anyone into somebody else's account, except where that account's wallet is a smart contract, whose signatures only the chain can check.
 
 Callers sign on a page of the board's [web server](../servers/contentservers/web-server.md), so it has to be enabled and reachable at an `https` address. Behind a reverse proxy, set `contentServers.web.overrideUrlPrefix` to that address, and `contentServers.web.proxied: true` so that rate limits are per visitor rather than for everyone together.
+
+### Token tiers
+
+The collection's contract can also rank its tokens, for areas only some holders may enter. Name a view that takes a token ID and gives its tier, lower being rarer, and the range of token IDs:
+
+```hjson
+users: {
+    tokenLogin: {
+        tiers: {
+            function: "levelOf(uint256)"
+            firstTokenId: 1
+            lastTokenId: 100
+        }
+    }
+}
+```
+
+A caller's tier is the lowest tier among all the tokens of the range their wallet holds, itself or through a delegation that gives all rights. It is worked out when a login completes and at every recheck, so a token bought or sold during a session counts from the next check. The ACS check `TK`*n* passes for a tier of *n* or lower: an area with `read: "TK2"` is open to tiers 0, 1 and 2, and hidden from everyone else.
+
+```hjson
+messageConferences: {
+    vault: {
+        areas: {
+            rare: {
+                name: Rare
+                acs: { read: "TK0 | GM[sysops]", write: "TK0 | GM[sysops]" }
+            }
+        }
+    }
+}
+```
+
+* Every token of the range is asked its owner, in JSON-RPC batches of 100 calls. Use nodes that accept batches; a range is at most 10000 tokens.
+* A token's tier is read once and kept, so the view's answer must not change. A token whose call reverts (before a reveal, say) has no tier yet, and is asked again at the next check.
+* Members of `exemptGroups` who log in without a token have no tier. Give them access with `GM[...]`, as above.
+* If the nodes cannot be asked, a login goes on without a tier, and a session keeps the one it had.
+* A tier belongs to the session: NNTP and the REST API never pass `TK`.
 
 ### What it does not cover
 

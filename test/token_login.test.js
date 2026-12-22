@@ -8,6 +8,7 @@ const http = require('http');
 const configModule = require('../core/config');
 const dbModule = require('../core/database');
 const TokenLogin = require('../core/token_login');
+const TokenTiers = require('../core/token_tiers');
 const UserProps = require('../core/user_property');
 const { ErrorCodes, ErrorReasons } = require('../core/enig_error');
 
@@ -16,9 +17,13 @@ const Issuer = `eip155:1337/erc721:${Contract}`;
 const Alice = '0x' + 'aA'.repeat(20);
 const Bob = '0x' + 'bB'.repeat(20);
 
+//  keccak256('levelOf(uint256)'): the tier view of the tests below
+const LevelSelector = '6d5e3032';
+
 describe('token login', () => {
     let node;
     let owners;
+    let tiers;
     let nodeDown;
     let nodeUrl;
     let config;
@@ -34,17 +39,30 @@ describe('token login', () => {
                 if (nodeDown) {
                     return resp.writeHead(503).end();
                 }
-                const { method, params } = JSON.parse(Buffer.concat(chunks));
-                if ('eth_chainId' === method) {
-                    return resp.end(JSON.stringify({ result: '0x539' }));
-                }
-                const owner = owners[BigInt('0x' + params[0].data.slice(10, 74))];
+                const answer = ({ id, method, params }) => {
+                    if ('eth_chainId' === method) {
+                        return { id, result: '0x539' };
+                    }
+                    const data = params[0].data;
+                    const tokenId = BigInt('0x' + data.slice(10, 74));
+                    if (data.startsWith(`0x${LevelSelector}`)) {
+                        return undefined === tiers[tokenId]
+                            ? { id, error: { code: 3, message: 'execution reverted' } }
+                            : {
+                                  id,
+                                  result:
+                                      '0x' +
+                                      tiers[tokenId].toString(16).padStart(64, '0'),
+                              };
+                    }
+                    const owner = owners[tokenId];
+                    return owner
+                        ? { id, result: '0x' + owner.slice(2).padStart(64, '0') }
+                        : { id, error: { code: 3, message: 'execution reverted' } };
+                };
+                const body = JSON.parse(Buffer.concat(chunks));
                 return resp.end(
-                    JSON.stringify(
-                        owner
-                            ? { result: '0x' + owner.slice(2).padStart(64, '0') }
-                            : { error: { code: 3, message: 'execution reverted' } }
-                    )
+                    JSON.stringify(Array.isArray(body) ? body.map(answer) : answer(body))
                 );
             });
         });
@@ -61,6 +79,7 @@ describe('token login', () => {
 
     beforeEach(() => {
         owners = {};
+        tiers = {};
         nodeDown = false;
         config = {
             menus: { cls: false },
@@ -733,6 +752,52 @@ describe('token login', () => {
             owners[18] = Bob;
             await recheck(client);
             assert.equal(client.endCount, 1, 'the next answer does');
+        });
+
+        it('the tier is worked out again at every check', async () => {
+            settings().tiers = {
+                function: 'levelOf(uint256)',
+                firstTokenId: 17,
+                lastTokenId: 20,
+            };
+            TokenTiers.clearCache();
+            tiers[17] = 1;
+            tiers[18] = 6;
+            tiers[20] = 3;
+            const client = await inSession();
+            await recheck(client);
+            assert.equal(TokenTiers.tierOf(client), 6);
+            owners[20] = Alice; //  bought in the middle of a call
+            await recheck(client);
+            assert.equal(TokenTiers.tierOf(client), 3);
+            owners[20] = Bob; //  and sold again
+            await recheck(client);
+            assert.equal(TokenTiers.tierOf(client), 6);
+            nodeDown = true; //  no answer: the tier stays
+            await recheck(client);
+            assert.equal(TokenTiers.tierOf(client), 6);
+            assert.equal(client.endCount, 0);
+            client.emit('end');
+        });
+
+        it('the tier is worked out as soon as a token is linked', async () => {
+            settings().tiers = {
+                function: 'levelOf(uint256)',
+                firstTokenId: 17,
+                lastTokenId: 20,
+            };
+            TokenTiers.clearCache();
+            tiers[18] = 4;
+            tiers[19] = 1;
+            const client = await inSession();
+            await new Promise(resolve => setTimeout(resolve, 60));
+            assert.equal(TokenTiers.tierOf(client), 4);
+            owners[19] = Bob; //  another wallet, linked from the TOKEN menu
+            prove(client, Bob, 'change');
+            await link(client, '19');
+            await new Promise(resolve => setTimeout(resolve, 60));
+            assert.equal(TokenTiers.tierOf(client), 1);
+            client.emit('end');
         });
 
         it('another token linked in the session is the one looked at', async () => {
