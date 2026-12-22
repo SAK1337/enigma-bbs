@@ -92,6 +92,7 @@ The following ACS codes are available:
 | `AF`*factor* | User's current authentication factor is >= *factor*. Factor 1 = password/pubkey, factor 2 = 2FA (OTP). |
 | `AR`*factor* | User **requires** authentication factor >= *factor*. `1`=always true, `2`=true only if user has 2FA configured. |
 | `PV[`*name*`,`*value*`]` | User property *name* is exactly *value*. Allows arbitrary property checks, e.g. `PV[message_conf,local]`. A property that is not set matches no value. See [User Preferences](#user-preferences-pv). |
+| `TK`*n* | The caller's token tier is *n* or lower (lower is rarer). Needs [token tiers](security.md#token-tiers); a caller with no tier, and anything without a session (NNTP, the REST API), never passes. |
 
 ### Activity & Statistics
 

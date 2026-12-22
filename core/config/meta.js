@@ -311,6 +311,36 @@ module.exports = {
         min: 1,
         description: 'How often a session checks that the token is still held.',
     },
+    //
+    //  Token tiers (core/token_tiers.js): absent from config_default.js on
+    //  purpose, as there are none unless a board names its contract's view.
+    //
+    'users.tokenLogin.tiers': {
+        type: 'object',
+        closedKeys: true,
+        description:
+            'Gives each caller a tier: the lowest tier among the tokens their wallet holds, from a view of the contract. ACS TK<n> passes for a tier of n or lower. Not set: no tiers.',
+    },
+    'users.tokenLogin.tiers.function': {
+        type: 'string',
+        pattern: '^[A-Za-z_$][A-Za-z0-9_$]*\\(uint256\\)$',
+        patternHint: 'a view taking one uint256, such as levelOf(uint256)',
+        description:
+            "The view that gives a token's tier from its ID. Lower is rarer. A token whose call reverts has no tier yet.",
+    },
+    'users.tokenLogin.tiers.firstTokenId': {
+        type: 'number',
+        integer: true,
+        min: 0,
+        description:
+            'First token ID of the collection. Every token from here to lastTokenId is asked its owner.',
+    },
+    'users.tokenLogin.tiers.lastTokenId': {
+        type: 'number',
+        integer: true,
+        min: 0,
+        description: 'Last token ID of the collection. At most 10000 tokens in all.',
+    },
     'users.tokenLogin.rememberKeyDays': {
         type: 'number',
         integer: true,

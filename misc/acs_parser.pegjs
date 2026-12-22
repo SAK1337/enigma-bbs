@@ -6,6 +6,7 @@
 	const Config	= require('./config.js').get;
 	const ActivityPubSettings = require('./activitypub/settings');
 	const UserTime	= require('./user_time.js');
+	const TokenTiers	= require('./token_tiers.js');
 
 	const _			= require('lodash');
 	const moment	= require('moment');
@@ -300,6 +301,15 @@
 					}
 					const points = user.getPropertyAsNumber(UserProps.AchievementTotalPoints) || 0;
 					return !isNaN(value) && points >= value;
+				},
+				TK	: function tokenTierAtMost() {
+					//
+					//	A token tier of |value| or lower (users.tokenLogin.tiers):
+					//	lower is rarer. The tier is kept with the session, so
+					//	without one (NNTP, the REST API) this never passes.
+					//
+					const tier = TokenTiers.tierOf(client);
+					return null !== tier && !isNaN(value) && tier <= value;
 				},
 				PV	: function userPropValue() {
 					if (!user || !Array.isArray(value) || value.length !== 2) {

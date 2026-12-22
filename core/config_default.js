@@ -210,6 +210,12 @@ module.exports = () => {
 
                 recheckMinutes: 15, //  is the token still there, during a session
 
+                //  Tiers: a view of the contract gives each token a tier,
+                //  lower being rarer, and a caller gets the lowest tier their
+                //  wallet holds. ACS TK[n] passes for a tier of n or lower.
+                //  Off unless set, as in:
+                //      tiers: { function: 'levelOf(uint256)', firstTokenId: 1, lastTokenId: 100 }
+
                 //  A wallet can approve the SSH key of the caller's terminal:
                 //  for this many days it then logs in with that key alone, as
                 //  long as the wallet holds the token. 0 turns that off.

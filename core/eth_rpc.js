@@ -4,7 +4,8 @@
 //
 //  The few things the board asks an Ethereum chain, over JSON-RPC: who owns an
 //  ERC-721 token, whether that owner delegated it (delegate.xyz), and whether
-//  a smart contract wallet stands by a signature (ERC-1271).
+//  a smart contract wallet stands by a signature (ERC-1271). For token tiers
+//  (see token_tiers.js) also many calls at once, and a wallet's delegations.
 //
 //  What a node answers decides who holds a token, so:
 //
@@ -24,8 +25,11 @@ const https = require('https');
 
 exports.EthRpc = EthRpc;
 exports.isAllowedRpcUrl = isAllowedRpcUrl;
+exports.uintWord = n => uintWord(n);
 
 const DefaultTimeoutMs = 5000;
+const BatchSize = 100; //  calls in one JSON-RPC batch; some nodes take no more
+const MaxDelegations = 100; //  more than this many for one wallet is refused
 const MaxResponseBytes = 64 * 1024;
 
 //  Function selectors: the first four bytes of keccak256 of the signature
@@ -36,6 +40,8 @@ const Selectors = {
     //  uint256 tokenId, bytes32 rights): |to| is the delegate, |from| the
     //  vault that issued the delegation (IDelegateRegistry.sol)
     checkDelegateForERC721: 'b9f36874',
+    //  getIncomingDelegations(address to): every delegation |to| was given
+    getIncomingDelegations: '42f87c25',
 };
 exports.Selectors = Selectors;
 
@@ -44,6 +50,7 @@ const ValidSignatureMagic = '0x' + Selectors.isValidSignature.padEnd(64, '0');
 
 //  What a call gives when the contract itself refused it
 const Reverted = 'reverted';
+exports.Reverted = Reverted;
 
 const word = hex => hex.replace(/^0x/, '').toLowerCase().padStart(64, '0');
 const uintWord = n => word(BigInt(n).toString(16));
@@ -204,6 +211,14 @@ EthRpc.prototype._callOne = function (url, to, data, cb) {
 //  of them give.
 //
 EthRpc.prototype._call = function (to, data, cb) {
+    this._vote((url, done) => this._callOne(url, to, data, done), cb);
+};
+
+//
+//  |ask|(url, cb) on every node at once; cb(err, answer) with the first answer
+//  two of them give (one node: its answer). Answers are compared as JSON.
+//
+EthRpc.prototype._vote = function (ask, cb) {
     const needed = Math.min(2, this.urls.length);
     if (0 === needed) {
         return cb(Errors.MissingConfig('No Ethereum node is configured'));
@@ -214,7 +229,7 @@ EthRpc.prototype._call = function (to, data, cb) {
     let finished = false;
 
     this.urls.forEach(url => {
-        this._callOne(url, to, data, (err, result) => {
+        ask(url, (err, result) => {
             --waiting;
             if (err && Log.log) {
                 Log.log.warn(
@@ -226,8 +241,9 @@ EthRpc.prototype._call = function (to, data, cb) {
                 return;
             }
             if (!err) {
-                const count = (votes.get(result) || 0) + 1;
-                votes.set(result, count);
+                const key = JSON.stringify(result);
+                const count = (votes.get(key) || 0) + 1;
+                votes.set(key, count);
                 if (count >= needed) {
                     finished = true;
                     return cb(null, result);
@@ -245,6 +261,146 @@ EthRpc.prototype._call = function (to, data, cb) {
                 );
             }
         });
+    });
+};
+
+//
+//  Many calls to |to| on one node, as JSON-RPC batches of BatchSize: cb(err,
+//  results) in the order of |datas|, each lower case hex or Reverted. Any
+//  other error in any of them fails the lot.
+//
+EthRpc.prototype._callManyOne = function (url, to, datas, cb) {
+    const results = [];
+    const next = from => {
+        if (from >= datas.length) {
+            return cb(null, results);
+        }
+        const chunk = datas.slice(from, from + BatchSize);
+        const body = chunk.map((data, i) => ({
+            jsonrpc: '2.0',
+            id: i,
+            method: 'eth_call',
+            params: [{ to, data: `0x${data}` }, 'latest'],
+        }));
+        this.post(url, body, this.timeoutMs, (err, response) => {
+            if (err) {
+                return cb(err);
+            }
+            if (!Array.isArray(response) || response.length !== chunk.length) {
+                return cb(Errors.General('Ethereum node answered no batch'));
+            }
+            const byId = new Map(response.map(r => [r && r.id, r]));
+            for (let i = 0; i < chunk.length; ++i) {
+                const r = byId.get(i);
+                if (!r) {
+                    return cb(Errors.General('Ethereum node answered no batch'));
+                }
+                if (r.error) {
+                    if (3 === r.error.code || /revert/i.test(String(r.error.message))) {
+                        results.push(Reverted);
+                        continue;
+                    }
+                    return cb(Errors.General('Ethereum node returned an error'));
+                }
+                if ('string' !== typeof r.result) {
+                    return cb(Errors.General('Ethereum node returned no result'));
+                }
+                results.push(r.result.toLowerCase());
+            }
+            return next(from + BatchSize);
+        });
+    };
+
+    if (this.chainChecked.has(url)) {
+        return next(0);
+    }
+    this._request(url, 'eth_chainId', [], (err, chainId) => {
+        if (err) {
+            return cb(err);
+        }
+        if (!/^0x[0-9a-f]{1,16}$/.test(chainId) || Number(chainId) !== this.chainId) {
+            return cb(Errors.Invalid('Ethereum node is on another chain'));
+        }
+        this.chainChecked.add(url);
+        return next(0);
+    });
+};
+
+//  Many calls to |to|, voted on as a whole like _call(): cb(err, results)
+EthRpc.prototype.callMany = function (to, datas, cb) {
+    if (0 === datas.length) {
+        return cb(null, []);
+    }
+    this._vote((url, done) => this._callManyOne(url, to, datas, done), cb);
+};
+
+//  cb(err, owners): ownerOf() of each of |tokenIds|, null for no such token
+EthRpc.prototype.ownersOf = function (contract, tokenIds, cb) {
+    const datas = tokenIds.map(id => Selectors.ownerOf + uintWord(id));
+    this.callMany(contract, datas, (err, results) => {
+        if (err) {
+            return cb(err);
+        }
+        const owners = [];
+        for (const result of results) {
+            if (Reverted === result) {
+                owners.push(null);
+                continue;
+            }
+            if (!/^0x0{24}[0-9a-f]{40}$/.test(result)) {
+                return cb(Errors.Invalid('No ERC-721 contract answers at this address'));
+            }
+            const owner = `0x${result.slice(-40)}`;
+            owners.push(/^0x0{40}$/.test(owner) ? null : owner);
+        }
+        return cb(null, owners);
+    });
+};
+
+//
+//  cb(err, delegations): the delegate.xyz v2 delegations |wallet| was given
+//  and that are in force, as { type, from, rights, contract, tokenId }:
+//  addresses lower case, rights and tokenId hex without 0x. type is
+//  1 everything, 2 a contract, 3 one ERC-721 token (4, 5: ERC-20, ERC-1155).
+//  No registry configured: none.
+//
+EthRpc.prototype.incomingDelegations = function (wallet, cb) {
+    if (!this.delegateRegistry) {
+        return cb(null, []);
+    }
+    const data = Selectors.getIncomingDelegations + word(wallet);
+    this._call(this.delegateRegistry, data, (err, result) => {
+        if (err) {
+            return cb(err);
+        }
+        if (Reverted === result || '0x' === result) {
+            return cb(null, []); //  no registry on this chain
+        }
+        const hex = result.replace(/^0x/, '');
+        const at = i => hex.slice(i * 64, i * 64 + 64);
+        const num = i => parseInt(at(i), 16);
+        if (hex.length % 64 !== 0 || hex.length < 128 || 32 !== num(0)) {
+            return cb(Errors.Invalid('Delegate registry answer is not understood'));
+        }
+        const count = num(1);
+        if (count > MaxDelegations) {
+            return cb(Errors.General('Too many delegations to this wallet'));
+        }
+        if (hex.length !== (2 + count * 7) * 64) {
+            return cb(Errors.Invalid('Delegate registry answer is not understood'));
+        }
+        const delegations = [];
+        for (let k = 0; k < count; ++k) {
+            const w = 2 + k * 7; //  type_, to, from, rights, contract_, tokenId, amount
+            delegations.push({
+                type: num(w),
+                from: `0x${at(w + 2).slice(24)}`,
+                rights: at(w + 3),
+                contract: `0x${at(w + 4).slice(24)}`,
+                tokenId: at(w + 5),
+            });
+        }
+        return cb(null, delegations);
     });
 };
 

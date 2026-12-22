@@ -445,6 +445,31 @@
                         "pageTemplate": {
                             "type": "string",
                             "$comment": "Default: <installation directory>/www/token_login.template.html"
+                        },
+                        "tiers": {
+                            "description": "Gives each caller a tier: the lowest tier among the tokens their wallet holds, from a view of the contract. ACS TK<n> passes for a tier of n or lower. Not set: no tiers.",
+                            "type": "object",
+                            "properties": {
+                                "firstTokenId": {
+                                    "description": "First token ID of the collection. Every token from here to lastTokenId is asked its owner.",
+                                    "type": "integer",
+                                    "minimum": 0
+                                },
+                                "function": {
+                                    "description": "The view that gives a token's tier from its ID. Lower is rarer. A token whose call reverts has no tier yet.",
+                                    "type": "string",
+                                    "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*\\(uint256\\)$"
+                                },
+                                "lastTokenId": {
+                                    "description": "Last token ID of the collection. At most 10000 tokens in all.",
+                                    "type": "integer",
+                                    "minimum": 0
+                                }
+                            },
+                            "patternProperties": {
+                                "^_": true
+                            },
+                            "additionalProperties": false
                         }
                     },
                     "patternProperties": {
