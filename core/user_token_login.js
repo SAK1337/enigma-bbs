@@ -384,9 +384,11 @@ exports.getModule = class UserTokenLoginModule extends LinePromptMenu {
             return;
         }
         const { userId, walletKey } = this.client.user;
+        //  with the token shown before the login, the wallet signed there
+        const hasSigned = this.hasSigned || TokenLogin.signedBeforeLogin(this.client);
         const keys = WalletSshKey.list(userId).filter(
             key =>
-                this.hasSigned ||
+                hasSigned ||
                 (walletKey &&
                     walletKey.fingerprint !== key.fingerprint &&
                     key.createdAt > walletKey.lastUsedAt)
@@ -397,7 +399,7 @@ exports.getModule = class UserTokenLoginModule extends LinePromptMenu {
         const added = keys[0].createdAt.slice(0, 10);
         this.say();
         this.say(
-            this.hasSigned
+            hasSigned
                 ? `|14Terminals that log in without your wallet: ${keys.length}|07`
                 : `|14Terminals added since this one was last here: ${keys.length}|07`
         );

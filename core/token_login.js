@@ -61,6 +61,7 @@ exports.needsIdentityProof = needsIdentityProof;
 exports.walletOnFileFor = walletOnFileFor;
 exports.identify = identify;
 exports.getIdentified = getIdentified;
+exports.signedBeforeLogin = signedBeforeLogin;
 exports.noteApplication = noteApplication;
 exports.mayUsePassword = mayUsePassword;
 exports.needsApplicationProof = needsApplicationProof;
@@ -366,6 +367,13 @@ function beginProof(client, purpose, wanted) {
         holding: null,
         watch: before.watch,
         identified: keep && 'identify' === purpose ? before.identified || null : null,
+        //  the wallet signed on this connection, when a token was shown
+        //  before the login: the login is one made with the wallet then,
+        //  and says so (see signedBeforeLogin())
+        signedBefore:
+            keep && 'identify' === before.purpose && 'login' === purpose
+                ? !!before.signed
+                : false,
         applied: before.applied,
     });
 }
@@ -619,6 +627,7 @@ function walletProven(client, challenge) {
     }
     proof.wallet = challenge.signedBy;
     proof.provenAt = Date.now();
+    proof.signed = true;
     proof.tokenId = challenge.tokenId || null;
     proof.rememberKey = challenge.rememberKey || null;
     client.log.info(
@@ -626,6 +635,16 @@ function walletProven(client, challenge) {
         'Wallet proven'
     );
     return true;
+}
+
+//
+//  users.tokenLogin.proofFirst: did the wallet sign on |client|'s connection
+//  for the token shown before this login? Then this is a login with the
+//  wallet, though the proof screen of the login itself asks for no signature.
+//
+function signedBeforeLogin(client) {
+    const proof = proofs.get(client);
+    return !!proof && 'login' === proof.purpose && true === proof.signedBefore;
 }
 
 //  The wallet proven on |client|'s connection for the account it has now

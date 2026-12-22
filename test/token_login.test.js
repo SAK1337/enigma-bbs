@@ -948,6 +948,33 @@ describe('token login', () => {
             assert.equal(TokenLogin.getProvenWallet(other), null);
         });
 
+        it('the login that follows is one made with the wallet, and only that one', async () => {
+            owners[18] = Alice;
+            await account(2, 'alice', Alice, '18');
+
+            const client = caller(Alice);
+            await identify(client, '18');
+            assert.equal(TokenLogin.signedBeforeLogin(client), false, 'no login yet');
+            client.user.userId = 2;
+            TokenLogin.beginProof(client, 'login', {});
+            assert.equal(TokenLogin.signedBeforeLogin(client), true);
+
+            //  not a login whose wallet was never asked to sign on the connection
+            const plain = makeClient(2);
+            TokenLogin.beginProof(plain, 'login', {});
+            assert.equal(TokenLogin.signedBeforeLogin(plain), false);
+            prove(plain, Alice);
+            assert.equal(TokenLogin.signedBeforeLogin(plain), false);
+
+            //  nor the login after an application, which says nothing today
+            owners[19] = Bob;
+            const applicant = makeClient(0);
+            prove(applicant, Bob, 'apply');
+            applicant.user.userId = 0;
+            TokenLogin.beginProof(applicant, 'login', {});
+            assert.equal(TokenLogin.signedBeforeLogin(applicant), false);
+        });
+
         it('a token shown does not count for an application once it led to an account', async () => {
             owners[18] = Alice;
             await account(2, 'alice', Alice, '18');
