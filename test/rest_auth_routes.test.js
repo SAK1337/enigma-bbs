@@ -229,6 +229,29 @@ describe('REST auth routes: refresh cookie lifecycle', () => {
     //  The real check, on the real lookup (#1224): an unknown name is not
     //  answered before the per-address wait, nor without spending a token.
     //
+    it('with the token first (users.tokenLogin.proofFirst), looks at no password at all', async () => {
+        configModule.get().users = { tokenLogin: { enabled: true, proofFirst: true } };
+        const ctx = makeRoutes();
+        let checks = 0;
+        User.prototype.authenticateFactor1 = function (authInfo, next) {
+            ++checks;
+            this.userId = testUserId;
+            this.username = 'fixture';
+            this.groups = [];
+            this.authenticated = true;
+            next(null);
+        };
+        const refused = await ctx.request('login');
+        assert.equal(refused.status, 401, 'answered as a wrong password is');
+        assert.equal(checks, 0, 'the right password is not even checked');
+
+        //  off again: checked as ever
+        configModule.get().users.tokenLogin.proofFirst = false;
+        const accepted = await ctx.request('login');
+        assert.equal(accepted.status, 200);
+        assert.equal(checks, 1);
+    });
+
     it('answers an unknown name as a wrong password, wait and budget alike (#1224)', async () => {
         const LoginLimiter = require('../core/login_limiter');
         const configDefault = require('../core/config_default');

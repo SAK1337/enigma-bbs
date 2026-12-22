@@ -102,6 +102,7 @@ const Actions = {
     link: 'Link your token and log in',
     apply: 'Apply for an account',
     change: 'Change wallet or token',
+    identify: 'Show your token to log in',
 };
 
 function handlePage(webServer, req, resp) {
@@ -125,7 +126,9 @@ function handlePage(webServer, req, resp) {
         const values = {
             BOARDNAME: details.boardName,
             ACTION: Actions[purpose],
-            USERNAME: details.username || '(new user)',
+            USERNAME:
+                details.username ||
+                ('identify' === purpose ? '(the account of this token)' : '(new user)'),
             NODE: details.node,
             TOKEN: tokenId ? `#${tokenId}` : 'the one linked to the account',
             CODE: displayCode(challenge.code),

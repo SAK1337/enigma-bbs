@@ -512,7 +512,7 @@ function checkFirstMenus(issues, config, menuNames) {
             return;
         }
 
-        ['firstMenu', 'firstMenuNewUser'].forEach(key => {
+        ['firstMenu', 'firstMenuNewUser', 'firstMenuNotLoggedIn'].forEach(key => {
             checkExact(issues, config, {
                 path: `loginServers.${serverName}.${key}`,
                 value: server[key],

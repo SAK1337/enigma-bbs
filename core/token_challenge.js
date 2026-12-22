@@ -89,8 +89,9 @@ function TokenChallenges({ now = Date.now } = {}) {
 //
 //  A new challenge for |owner| (the client), in place of any before it.
 //
-//  |purpose|    'login' (the wallet on file signs), or 'link', 'apply' or
-//               'change' (any wallet, which must hold |tokenId|)
+//  |purpose|    'login' (the wallet on file signs), or 'link', 'apply',
+//               'change' or 'identify' (any wallet, which must hold
+//               |tokenId|, unless |wallet| names the only one)
 //  |wallet|     the only address accepted ('login')
 //  |checkWallet(address, cb)|  asked once a signature is good: cb(err) with a
 //               message for the page refuses this wallet; the caller may try
@@ -198,6 +199,9 @@ const Statements = {
     change: c =>
         `Use this wallet and token ${c.token} for the account '${c.user}' on ${c.board}. ` +
         'They replace the ones before.',
+    //  before any account is named: the token says which one it is
+    identify: c =>
+        `Show token ${c.token} to ${c.board}, node ${c.node}, to log in to the account it belongs to.`,
 };
 
 //

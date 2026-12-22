@@ -162,6 +162,9 @@ module.exports = class MenuStack {
                 TokenLogin.needsApplicationProof(this.client)
             ) {
                 return this._gotoTokenProof('apply', name, options, cb);
+            } else if (TokenLogin.needsIdentityProof(this.client, modInst.menuConfig)) {
+                //  users.tokenLogin.proofFirst: the token before the login form
+                return this._gotoTokenProof('identify', name, options, cb);
             } else {
                 this.client.log.debug({ menuName: name }, 'Goto menu module');
 

@@ -21,6 +21,15 @@
 //  a node that does not answer, a menu that is not there. Members of
 //  users.tokenLogin.exemptGroups are the way back in.
 //
+//  With users.tokenLogin.proofFirst the order is the other way round: the
+//  token comes before the password. A caller who goes to a login form is
+//  sent to the proof screen first, with no account yet (the 'identify'
+//  purpose); the wallet that signs and holds the token says which account it
+//  is, and only that account's password is then looked at, on this
+//  connection (mayUsePassword()). Nobody who holds no token gets to try a
+//  password at all. The login that follows takes its two steps from what was
+//  proven for it, as the login after an application does.
+//
 
 //  ENiGMA½
 const configModule = require('./config.js');
@@ -46,6 +55,14 @@ exports.stepsFor = stepsFor;
 exports.isProofPending = isProofPending;
 exports.isUnfinished = isUnfinished;
 exports.isGated = isGated;
+exports.isProofFirst = isProofFirst;
+exports.isLoginForm = isLoginForm;
+exports.needsIdentityProof = needsIdentityProof;
+exports.walletOnFileFor = walletOnFileFor;
+exports.identify = identify;
+exports.getIdentified = getIdentified;
+exports.noteApplication = noteApplication;
+exports.mayUsePassword = mayUsePassword;
 exports.needsApplicationProof = needsApplicationProof;
 exports.beginProof = beginProof;
 exports.getProof = getProof;
@@ -93,8 +110,8 @@ exports.challenges = challenges;
 
 //
 //  Per connection: { purpose, wanted, wallet, provenAt, userId, tokenId,
-//  holding, watch }. Off the client object, so it never ends up in a log line
-//  or an event with it.
+//  holding, watch, identified, applied }. Off the client object, so it never
+//  ends up in a log line or an event with it.
 //
 const proofs = new WeakMap();
 
@@ -207,6 +224,79 @@ function isGated(client, name) {
 
 const userDb = () => require('./database.js').dbs.user;
 
+//  The token before the password? As for |enabled|, anything but a plain
+//  "off" is on: a typo must not bring the password prompt back.
+function isProofFirst() {
+    return isEnabled() && !!settings().proofFirst;
+}
+
+const LoginAction = '@systemMethod:login';
+
+//  Does a menu (its config) take a username and password? It does if anything
+//  in it submits to the login method, whatever the menu is called.
+function isLoginForm(menuConfig) {
+    const has = value =>
+        LoginAction === value ||
+        (_.isObject(value) && Object.values(value).some(inner => has(inner)));
+    return has(_.get(menuConfig, 'form')) || has(_.get(menuConfig, 'submit'));
+}
+
+const sameName = (a, b) =>
+    _.isString(a) && _.isString(b) && a.toLowerCase() === b.toLowerCase();
+
+//
+//  The account a token shown on |client|'s connection led to, while that
+//  proof lasts: { userId, username, tokenId }, or null.
+//
+function getIdentified(client) {
+    const proof = proofs.get(client);
+    return proof && proof.identified && isProvenNow(proof) ? proof.identified : null;
+}
+
+//
+//  users.tokenLogin.proofFirst: does |client| have to show a token before
+//  the menu with |menuConfig|, a login form? Not somebody who is logged in,
+//  or half way: what they still need is asked by the gate (isGated()).
+//
+function needsIdentityProof(client, menuConfig) {
+    return (
+        isProofFirst() &&
+        isLoginForm(menuConfig) &&
+        !(_.get(client, 'user.userId', 0) > 0) &&
+        !getIdentified(client)
+    );
+}
+
+//
+//  An account was just made on |client|'s connection, with the password its
+//  maker chose: that one may log in to it there (see mayUsePassword()). This
+//  is how the first account of a board, which has no token to show, gets in.
+//
+function noteApplication(client, newUser) {
+    const proof = proofs.get(client) || { userId: 0 };
+    proof.applied = { userId: newUser.userId, username: newUser.username };
+    proofs.set(client, proof);
+}
+
+//
+//  users.tokenLogin.proofFirst: may a password be looked at for |username|
+//  on |client|'s connection? Only for the account a token shown there led
+//  to, or one made there. Asked before the password is checked, so that
+//  nobody without a token gets an answer about any password, or locks an
+//  account with wrong ones.
+//
+function mayUsePassword(client, username) {
+    if (!isProofFirst()) {
+        return true;
+    }
+    const proof = proofs.get(client);
+    const identified = getIdentified(client);
+    return (
+        (!!identified && sameName(identified.username, username)) ||
+        (!!proof && !!proof.applied && sameName(proof.applied.username, username))
+    );
+}
+
 //
 //  Does |client| have to show a token before filling in an application? Not
 //  on a board with no accounts: the first one is the sysop's, and there may
@@ -238,11 +328,21 @@ const isProvenNow = proof => !!proof.wallet && Date.now() - proof.provenAt < Pro
 function beginProof(client, purpose, wanted) {
     const before = proofs.get(client) || {};
     const userId = _.get(client, 'user.userId', 0);
+    const identified = isProvenNow(before) ? before.identified : null;
     const keep =
-        before.userId === userId &&
         'change' !== purpose &&
-        (before.purpose === purpose ||
-            ('apply' === before.purpose && 'login' === purpose));
+        ((before.userId === userId &&
+            (before.purpose === purpose ||
+                ('apply' === before.purpose && 'login' === purpose))) ||
+            //  a token shown before any account was named: it counts for the
+            //  login of the account it led to, and for an application if it
+            //  led to none
+            ('identify' === before.purpose &&
+                (('login' === purpose && !!identified && identified.userId === userId) ||
+                    ('apply' === purpose &&
+                        !before.identified &&
+                        0 === userId &&
+                        0 === before.userId))));
 
     //  what a login is held to: see commitHolding()
     let walletOnFile;
@@ -265,6 +365,8 @@ function beginProof(client, purpose, wanted) {
         rememberKey: keep ? before.rememberKey : null,
         holding: null,
         watch: before.watch,
+        identified: keep && 'identify' === purpose ? before.identified || null : null,
+        applied: before.applied,
     });
 }
 
@@ -277,7 +379,7 @@ function endProof(client) {
     challenges.cancel(client);
     const proof = proofs.get(client);
     if (proof) {
-        proofs.set(client, { userId: 0, watch: proof.watch });
+        proofs.set(client, { userId: 0, watch: proof.watch, applied: proof.applied });
     }
 }
 
@@ -494,6 +596,10 @@ function startChallenge(client, { wallet, tokenId, rememberKey }) {
                         Errors.AccessDenied(`This wallet does not hold token #${tokenId}`)
                     );
                 }
+                //  whose token it is, is what this is to find out: identify()
+                if ('identify' === purpose) {
+                    return cb(null);
+                }
                 return checkNotTaken(client.user.userId, tokenId, takenErr =>
                     cb(takenErr)
                 );
@@ -578,6 +684,122 @@ function verifyHolding(client, tokenId, cb) {
             }
             proof.holding = { userId, wallet, tokenId, displaces, at: Date.now() };
             return cb(null);
+        });
+    });
+}
+
+//  The login wallet of the account |tokenId| is linked to, or null
+function walletOnFileFor(tokenId) {
+    try {
+        const holder = getHolder(tokenId);
+        return null === holder ? null : getLink(holder).wallet;
+    } catch (err) {
+        return null;
+    }
+}
+
+//
+//  The account that logs in with |wallet|: { userId, username }, or null. A
+//  wallet with tokens for several accounts names the one |tokenId| is linked
+//  to; if it is linked to none of them, there is no telling, and this throws.
+//
+function findAccount(wallet, tokenId) {
+    const accounts = userDb()
+        .prepare(
+            `SELECT u.id AS userId, u.user_name AS username
+            FROM user_property p JOIN user u ON u.id = p.user_id
+            WHERE p.prop_name = ? AND p.prop_value = ? COLLATE NOCASE
+            ORDER BY u.id;`
+        )
+        .all(UserProps.TokenLoginWallet, wallet);
+    if (accounts.length <= 1) {
+        return accounts[0] || null;
+    }
+    const holder = getHolder(tokenId);
+    const linked = accounts.find(account => account.userId === holder);
+    if (!linked) {
+        throw Errors.AccessDenied(
+            'This wallet logs in to more than one account: give the token of the one you want',
+            ErrorReasons.DoesNotExist
+        );
+    }
+    return linked;
+}
+
+//
+//  users.tokenLogin.proofFirst: whose is the token shown on this connection?
+//  The wallet proven there has to hold |tokenId| now; the account is the one
+//  that logs in with that wallet. cb(err), or cb(null, account) with
+//  { userId, username, tokenId }, or cb(null, null): a holder with no account
+//  yet, who may apply for one with what is proven here.
+//
+function identify(client, tokenId, cb) {
+    const proof = proofs.get(client);
+    const userId = _.get(client, 'user.userId', 0);
+    if (
+        !proof ||
+        'identify' !== proof.purpose ||
+        !isProvenNow(proof) ||
+        proof.userId !== userId
+    ) {
+        return cb(Errors.AccessDenied('No wallet is proven on this connection'));
+    }
+    const { wallet } = proof;
+    proof.identified = null;
+
+    const isStale = () =>
+        client.clientEnded ||
+        proofs.get(client) !== proof ||
+        _.get(client, 'user.userId', 0) !== userId ||
+        proof.wallet !== wallet;
+    const stale = () =>
+        Errors.General('The connection ended during login', ErrorReasons.ClientEnded);
+
+    checkHolding(wallet, tokenId, (err, holds) => {
+        if (isStale()) {
+            return cb(stale());
+        }
+        if (err) {
+            return cb(err);
+        }
+        if (!holds) {
+            return cb(
+                Errors.AccessDenied(
+                    `Your wallet does not hold token #${tokenId}`,
+                    ErrorReasons.DoesNotExist
+                )
+            );
+        }
+
+        let account;
+        try {
+            account = findAccount(wallet, tokenId);
+        } catch (findErr) {
+            return cb(findErr.reasonCode ? findErr : Errors.General(findErr.message));
+        }
+        proof.tokenId = tokenId;
+        if (!account) {
+            return cb(null, null);
+        }
+
+        //  not while another account has it, and that one's wallet holds it too
+        checkNotTaken(account.userId, tokenId, takenErr => {
+            if (isStale()) {
+                return cb(stale());
+            }
+            if (takenErr) {
+                return cb(takenErr);
+            }
+            proof.identified = {
+                userId: account.userId,
+                username: account.username,
+                tokenId,
+            };
+            client.log.info(
+                { username: account.username, wallet, tokenId },
+                'Token shown before login: account found'
+            );
+            return cb(null, proof.identified);
         });
     });
 }

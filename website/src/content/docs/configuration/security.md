@@ -209,6 +209,26 @@ It needs a client that offers an SSH key. OpenSSH does if there is one, and Sync
 
 An account belongs to its wallet, not to the token. Whoever buys a token does not get the seller's account, even with the password. The buyer links the token to an account of their own, and the seller can log in again once they hold another token. A wallet or token can be changed with the `TOKEN` main menu command, which asks for the password.
 
+### Token first
+
+By default the password comes first and the token second, so anyone can reach a password prompt and guess at it. With `proofFirst: true` the order is the other way round: **nobody is asked for a username or password until they have shown a token.**
+
+1. A caller who picks login is asked for the number of a token, and a wallet that holds it signs, as above.
+2. The board finds the account that wallet logs in to, and says whose it is.
+3. The login form comes next, with that name filled in. Only that account's password is looked at on this connection, whatever name is typed.
+
+A wallet that holds a token but has no account yet is told so, and can go on to the application with what it has just shown. A password sent before a token is refused without the account being read, so it says nothing about the account and does not count toward locking it.
+
+What changes besides the order:
+
+* **Over SSH no password is checked.** A caller is let in with any username, and whatever password their client sends is not read. They start at the menu a telnet caller starts at, pick login, and show a token. A terminal the wallet has approved still logs in at once with its key, if the SSH username is the account's. Public keys that log in to nothing do not count as failed attempts.
+* **Accounts that need no token (`exemptGroups`) log in with an SSH public key only.** They have no token to show, so they never reach a password prompt. Set the key from the board's own machine before switching this on: `./oputil.js user import-ssh-key USERNAME KEYFILE`. 2FA/OTP is still asked for if the account has it.
+* **The REST API and NNTP take no password logins at all,** for any account.
+* **The first account of a new board** is made without a token, as before, and is logged in on the connection that made it. Give it an SSH key before it logs off.
+* **On telnet** only the wallet already on file for a token's account can sign. A token that has no account yet has to be shown over a secure connection the first time, as before.
+
+Boards need no menu change for this: any menu that submits to `@systemMethod:login` is treated as a login form. Callers let in over SSH without a login start at `loginServers.ssh.firstMenuNotLoggedIn`, or at `loginServers.telnet.firstMenu` when that is empty.
+
 ### Configuration
 
 ```hjson
@@ -234,6 +254,7 @@ users: {
 | `rpcUrls` | `[]` | JSON-RPC URLs of Ethereum nodes. They must use `https`, except for a node on the same machine. |
 | `delegateRegistry` | delegate.xyz v2 | Registry used for delegated tokens. Empty accepts only the wallet that holds the token. |
 | `exemptGroups` | `[ "sysops" ]` | Groups that log in without a token. The first account counts as a member of `sysops`. |
+| `proofFirst` | `false` | The token before the password: see [Token first](#token-first). |
 | `recheckMinutes` | `15` | How often a session is checked. |
 | `rememberKeyDays` | `90` | How long an approved SSH key can log in. `0` never offers to remember one, and stops those approved from working. |
 
@@ -243,7 +264,8 @@ Callers sign on a page of the board's [web server](../servers/contentservers/web
 
 ### What it does not cover
 
-* **NNTP and the REST API** have no way to show a token. Logins, API keys and refresh tokens are refused for accounts that need one; access tokens already issued run out within 15 minutes.
+* **NNTP and the REST API** have no way to show a token. Logins, API keys and refresh tokens are refused for accounts that need one; access tokens already issued run out within 15 minutes. With `proofFirst`, password logins there are refused for every account.
+* **Password guessing,** unless `proofFirst` is on. Without it, the password is asked before the token, on every server.
 * **Areas made public** through NNTP, Gopher or the web can still be read without logging in.
 * **Telnet is not encrypted.** The login is safe from being replayed, but somebody on the way can still read or take over the session. Require a secure connection (`SC`) for anything that matters.
 * **The first login of an account that has no wallet yet** needs only its password, its 2FA code if it has one, and any token. Enable token login before giving out accounts, or have existing users log in soon after.

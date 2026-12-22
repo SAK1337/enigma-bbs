@@ -188,6 +188,13 @@ exports.getModule = class NewUserAppModule extends MenuModule {
                             `New user "${formData.value.username}" created`
                         );
 
+                        //  with users.tokenLogin.proofFirst, the one account
+                        //  whose password this connection may log in with
+                        TokenLogin.noteApplication(self.client, {
+                            userId: newUser.userId,
+                            username: formData.value.username,
+                        });
+
                         if (
                             User.AccountStatus.inactive ===
                             self.client.user.properties[UserProps.AccountStatus]

@@ -20,6 +20,7 @@ Entries available under `config.loginServers.ssh`:
 | `privateKeyPass` | Yes | Password to private key file. *
 | `firstMenu` | No | First menu an SSH connected user is presented with. Defaults to `sshConnected`. |
 | `firstMenuNewUser` | No | Menu presented to user when logging in with one of the usernames found within `users.newUserNames` in your `config.hjson`. Examples include `new` and `apply`.|
+| `firstMenuNotLoggedIn` | No | With [`users.tokenLogin.proofFirst`](../../configuration/security.md#token-first): menu presented to a caller who is let in without a login, to show a token. Defaults to the telnet server's `firstMenu`.|
 | `enabled` | Yes | Set to `true` to enable the SSH server. |
 | `port` | No | Override the default port of `8889`. |
 | `address` | No | Sets an explicit bind address. |

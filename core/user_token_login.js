@@ -11,6 +11,10 @@
 //  Text and prompts are printed line by line, not placed: every caller has to
 //  get through here, on whatever terminal.
 //
+//  With users.tokenLogin.proofFirst this is also where a caller starts who
+//  has named no account yet (the 'identify' purpose): the token shown says
+//  which account it is, and the login form comes after.
+//
 
 //  ENiGMA½
 const { LinePromptMenu } = require('./line_prompt_menu.js');
@@ -41,6 +45,7 @@ const Outcome = {
     Back: 'back', //  the caller gave up
     Refused: 'refused', //  told why; hang up
     Gone: 'gone', //  the caller hung up, or is at another menu
+    NoAccount: 'noAccount', //  a token with no account: back, what is proven kept
 };
 
 exports.getModule = class UserTokenLoginModule extends LinePromptMenu {
@@ -132,6 +137,10 @@ exports.getModule = class UserTokenLoginModule extends LinePromptMenu {
                 : { wallet: null, tokenId: null };
         let tokenId = link.tokenId;
 
+        if ('identify' === this.purpose) {
+            return this._runIdentify(proof);
+        }
+
         if (!TokenLogin.getProvenWallet(client)) {
             if (!link.wallet) {
                 //  whoever is on the way of an open connection could swap the
@@ -160,6 +169,91 @@ exports.getModule = class UserTokenLoginModule extends LinePromptMenu {
             await this._showTerminals();
         }
         return outcome || (this.isGone() ? Outcome.Gone : null);
+    }
+
+    //
+    //  users.tokenLogin.proofFirst: no account is named yet. The caller says
+    //  which token, a wallet that holds it signs, and the account is the one
+    //  that wallet logs in to. Then on to the login form, for its password.
+    //
+    async _runIdentify(proof) {
+        const { client } = this;
+        let tokenId = proof.tokenId;
+
+        if (!TokenLogin.getProvenWallet(client) || !tokenId) {
+            tokenId = await this._askTokenId('Number of a token you hold: ');
+            if (!tokenId) {
+                return this.isGone() ? Outcome.Gone : Outcome.Back;
+            }
+        }
+        if (!TokenLogin.getProvenWallet(client)) {
+            //
+            //  On a connection anyone on the way can change, only the wallet
+            //  already on file for the token's account may sign, as at any
+            //  login there. A token with no account would be linked by what
+            //  comes next: see the same check for a login.
+            //
+            let wallet = null;
+            if (!client.session.isSecure) {
+                wallet = TokenLogin.walletOnFileFor(tokenId);
+                if (!wallet) {
+                    this.say('This token has no account here yet. To link it, call back');
+                    this.say('on a secure connection: SSH, or the web terminal.');
+                    return Outcome.Refused;
+                }
+            }
+            const walletOutcome = await this._proveWallet(wallet, tokenId);
+            if (walletOutcome) {
+                return walletOutcome;
+            }
+        }
+
+        for (let i = 0; i < MaxTokenTries; ++i) {
+            this.say(`Checking token #${tokenId}...`);
+            const [err, account] = await new Promise(resolve =>
+                TokenLogin.identify(client, tokenId, (...args) => resolve(args))
+            );
+            if (this.isGone()) {
+                return Outcome.Gone;
+            }
+            if (!err && account) {
+                this.say();
+                this.say(`This token belongs to the account |15${account.username}|07.`);
+                this.say('Its password is asked next.');
+                this.say();
+                if (null === (await this.readLine('ENTER to go on, ESC to stop: ', 0))) {
+                    return this.isGone() ? Outcome.Gone : Outcome.Back;
+                }
+                return null;
+            }
+            if (!err) {
+                this.say();
+                this.say('This token has no account here yet.');
+                this.say('To make one, pick the application for a new account next.');
+                this.say();
+                await this.readLine('ENTER to go on: ', 0);
+                return this.isGone() ? Outcome.Gone : Outcome.NoAccount;
+            }
+
+            client.log.info(
+                { tokenId, error: err.message },
+                'Token login: token not accepted before login'
+            );
+            if (
+                ErrorReasons.DoesNotExist !== err.reasonCode &&
+                ErrorCodes.Duplicate !== err.code
+            ) {
+                this.say('|12The token cannot be checked right now.|07 Try later.');
+                return Outcome.Refused;
+            }
+            this.say(`|12${err.reason}.|07`);
+            this.say();
+            tokenId = await this._askTokenId('Number of another token you hold: ');
+            if (!tokenId) {
+                return this.isGone() ? Outcome.Gone : Outcome.Back;
+            }
+        }
+        return Outcome.Refused;
     }
 
     //  The wallet step: null once a wallet is proven
@@ -394,13 +488,23 @@ exports.getModule = class UserTokenLoginModule extends LinePromptMenu {
         }
 
         //
+        //  A token shown before login that has no account: back to where the
+        //  caller came from, to apply. What is proven stays, for that.
+        //
+        if (Outcome.NoAccount === outcome) {
+            return this.prevMenu(hangUpOnError);
+        }
+
+        //
         //  A login or application over SSH has nowhere to go back to, and one
         //  that was refused is over. Otherwise back: to the settings, or to
-        //  the matrix a new user came from.
+        //  the matrix a new user, or somebody yet to say who they are, came
+        //  from.
         //
         if (
             'change' === this.purpose ||
-            ('apply' === this.purpose && Outcome.Back === outcome && !client.isNewUser)
+            ('apply' === this.purpose && Outcome.Back === outcome && !client.isNewUser) ||
+            ('identify' === this.purpose && Outcome.Back === outcome)
         ) {
             TokenLogin.endProof(client);
             if (Outcome.Refused === outcome) {

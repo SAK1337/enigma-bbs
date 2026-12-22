@@ -114,6 +114,39 @@ describe('NNTP authentication', function () {
         assert.equal(await server._authenticate(session), false);
         assert.equal(session.authUser, undefined);
     });
+
+    it('with the token first (users.tokenLogin.proofFirst), looks at no password at all', async function () {
+        const configModule = require('../core/config.js');
+        const previous = configModule._pushTestConfig({
+            users: { tokenLogin: { enabled: true, proofFirst: true } },
+        });
+        try {
+            let checks = 0;
+            User.prototype.authenticateFactor1 = function (info, cb) {
+                ++checks;
+                this.authenticated = true;
+                return cb(null);
+            };
+            const server = makeServer();
+            const session = makeSession();
+            assert.equal(await server._authenticate(session), false);
+            assert.equal(session.authUser, undefined);
+            assert.equal(checks, 0, 'the right password is not even checked');
+            assert.ok(
+                server.log.calls.find(
+                    c => 'info' === c.lvl && /token comes first/.test(c.msg)
+                ),
+                'operator-facing reason is logged'
+            );
+
+            //  off again: checked as ever
+            configModule.get().users.tokenLogin.proofFirst = false;
+            assert.equal(await server._authenticate(makeSession()), true);
+            assert.equal(checks, 1);
+        } finally {
+            configModule._popTestConfig(previous);
+        }
+    });
 });
 
 //
