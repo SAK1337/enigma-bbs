@@ -665,31 +665,13 @@ module.exports = class ArchiveUtil {
                 return this.listJsonEntries(archiver.list.cmd, args, cb);
             }
 
-            let proc;
-            try {
-                proc = pty.spawn(archiver.list.cmd, args, this.getPtyOpts());
-            } catch (e) {
-                return cb(
-                    Errors.ExternalProcess(
-                        `Error spawning archiver process "${
-                            archiver.list.cmd
-                        }" with args "${args.join(' ')}": ${e.message}`
-                    )
-                );
-            }
-
-            let output = '';
-            proc.onData(data => {
-                //  :TODO: hack for: execvp(3) failed.: No such file or directory
-
-                output += data;
-            });
-
-            proc.onExit(exitEvent => {
-                if (exitEvent.exitCode) {
+            return this.runListCommand(archiver.list.cmd, args, {}, (err, output) => {
+                if (err) {
                     return cb(
                         Errors.ExternalProcess(
-                            `List failed with exit code: ${exitEvent.exitCode}`
+                            _.isNumber(err.code)
+                                ? `List failed with exit code: ${err.code}`
+                                : `List failed: ${err.message}`
                         )
                     );
                 }
@@ -735,15 +717,40 @@ module.exports = class ArchiveUtil {
     }
 
     //
+    //  Runs a list command and gives its whole standard output.
+    //
+    //  Not through a pty: with the libuv of Node.js 22 (1.51), what a pty still
+    //  holds when the program exits can be dropped without an error, and an
+    //  archive then seems to have fewer entries, or none. A pty would also merge
+    //  the archiver's stderr into the listing.
+    //
+    runListCommand(cmd, args, options, cb) {
+        let child;
+        try {
+            child = execFile(
+                cmd,
+                args,
+                Object.assign({ maxBuffer: 64 * 1024 * 1024 }, options),
+                (err, stdout) => cb(err, stdout)
+            );
+        } catch (e) {
+            //  e.g. a command that is not a string
+            return cb(e);
+        }
+
+        //  nobody is there to answer a prompt, such as one for a password
+        if (child.stdin) {
+            child.stdin.on('error', () => {});
+            child.stdin.end();
+        }
+    }
+
+    //
     //  A listing in the JSON form `unarc list --json` prints:
     //  { entries : [ { name, kind, size, ... } ] }
     //
-    //  It is parsed whole, so it is read without a pty: one would merge the
-    //  archiver's stderr into it.
-    //
     listJsonEntries(cmd, args, cb) {
-        const options = { maxBuffer: 64 * 1024 * 1024, timeout: 60 * 1000 };
-        execFile(cmd, args, options, (err, stdout) => {
+        this.runListCommand(cmd, args, { timeout: 60 * 1000 }, (err, stdout) => {
             if (err) {
                 return cb(Errors.ExternalProcess(`List failed: ${err.message}`));
             }
