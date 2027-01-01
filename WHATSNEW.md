@@ -7,6 +7,8 @@ The beta releases, 0.6.3-beta and older, are in [WHATSNEW-ARCHIVE.md](WHATSNEW-A
 
 _Merged since the last release: on `master` now, and in the next release._
 
+* **The WebSocket library `ws` is now 8.23.4**, which fixes several ways to crash a board or exhaust its memory from outside. Run `npm install` after updating.
+
 * **Sysop logins can be kept off the internet.** With `loginServers.ssh.private`, the board listens for SSH on a second port, and members of its `groups` (`sysops` by default) log in there and nowhere else: telnet, the public SSH port, WebSocket, NNTP and the REST API refuse them as they do a wrong password. Nobody else logs in there. Bind the port to a VPN's address, or publish it there only. With `users.tokenLogin.proofFirst`, a password is enough on that port. Off by default. See [Private Listener](https://enigma-bbs.github.io/servers/loginservers/ssh/#private-listener).
 
 * **An uploaded archive no longer loses its description at random on Node.js 22.** The board read an archiver's listing from a pseudo-terminal, and with the I/O library of Node.js 22 the end of it could be dropped without an error once the archiver had exited. The archive then seemed to have fewer files, or none: its `FILE_ID.DIZ` was not found, and the file list showed only part of its contents. The listing is now read from a pipe. An archiver that asks a question while listing, such as for a password, no longer waits for ever.
