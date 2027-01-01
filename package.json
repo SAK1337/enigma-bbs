@@ -58,7 +58,7 @@
         "follow-redirects": "^1.16.2",
         "fs-extra": "^11.3.5",
         "glkote-term": "^0.4.4",
-        "glob": "^14.0.7",
+        "glob": "^15.0.21",
         "graceful-fs": "^4.2.11",
         "hashids": "^2.3.0",
         "hjson": "3.2.2",
@@ -116,8 +116,8 @@
         },
         "micromatch": "^4.0.8",
         "mocha": {
-            "minimatch": "^11.0.3",
-            "glob": "^14.0.2"
+            "minimatch": "^11.0.25",
+            "glob": "^15.0.21"
         },
         "lint-staged": {
             "yaml": "^2.8.3"
