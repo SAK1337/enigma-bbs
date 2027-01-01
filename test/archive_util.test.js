@@ -4,7 +4,6 @@ const { strict: assert } = require('assert');
 const fs = require('fs');
 const os = require('os');
 const paths = require('path');
-const pty = require('node-pty');
 const zlib = require('zlib');
 
 const configModule = require('../core/config.js');
@@ -27,6 +26,18 @@ describe('ArchiveUtil', () => {
                 outputFormat: 'json',
             },
         };
+        //  its "archives" are scripts that print a listing
+        archives.archivers.FakeText = {
+            list: {
+                cmd: process.execPath,
+                args: ['{archivePath}'],
+                entryMatch: '^([0-9]+)  ([^\\r\\n]+)$',
+            },
+        };
+        fileTypes['application/x-fake-text'] = {
+            desc: 'Fake text',
+            archiveHandler: 'FakeText',
+        };
         fileTypes['application/x-fake'] = { desc: 'Fake', archiveHandler: 'FakeUnarc' };
         previousConfig = configModule._pushTestConfig({ fileTypes, archives });
 
@@ -37,6 +48,7 @@ describe('ArchiveUtil', () => {
         //  getArchiver() resolves MIME types through mime_util's registrations
         require('../core/mime_util.js').startup(err => {
             require('mime-types').extensions['application/x-fake'] = ['fake'];
+            require('mime-types').extensions['application/x-fake-text'] = ['js'];
             return done(err);
         });
     });
@@ -266,15 +278,91 @@ describe('ArchiveUtil', () => {
         });
     });
 
+    describe('listEntries() with a text listing', () => {
+        const list = (script, cb) =>
+            util.listEntries(
+                writeFile('listing.js', script),
+                'application/x-fake-text',
+                cb
+            );
+
+        //  Read from a pty, the end of this listing was lost on Node.js 22: the
+        //  program is gone before a busy board gets to read what it wrote. Long
+        //  enough (16 KB) not to fit in one read of a pty.
+        it('gets every entry when the archiver exits before it is read', done => {
+            const count = 200;
+            const pad = 'x'.repeat(60);
+            list(
+                `for (let i = 0; i < ${count}; ++i) {
+                    require('fs').writeSync(1, i + '  dir/' + i + '-${pad}.txt\\n');
+                }`,
+                (err, entries) => {
+                    assert.ifError(err);
+                    assert.equal(entries.length, count);
+                    assert.deepEqual(entries[count - 1], {
+                        byteSize: count - 1,
+                        fileName: `dir/${count - 1}-${pad}.txt`,
+                    });
+                    done();
+                }
+            );
+            const until = Date.now() + 1000;
+            while (Date.now() < until);
+        });
+
+        it('takes CRLF line endings, and nothing from stderr', done => {
+            list(
+                `console.error('7  not/an/entry.txt');
+                process.stdout.write('1  a.txt\\r\\n22  b c.txt\\r\\n');`,
+                (err, entries) => {
+                    assert.ifError(err);
+                    assert.deepEqual(entries, [
+                        { byteSize: 1, fileName: 'a.txt' },
+                        { byteSize: 22, fileName: 'b c.txt' },
+                    ]);
+                    done();
+                }
+            );
+        });
+
+        it('does not leave an archiver waiting for an answer', done => {
+            list(
+                `process.stdin.resume().on('end', () => console.log('3  c.txt'));`,
+                (err, entries) => {
+                    assert.ifError(err);
+                    assert.deepEqual(entries, [{ byteSize: 3, fileName: 'c.txt' }]);
+                    done();
+                }
+            );
+        });
+
+        it('fails with the exit code of the archiver', done => {
+            list(`console.log('1  a.txt'); process.exitCode = 3;`, err => {
+                assert.ok(err);
+                assert.match(err.message, /List failed with exit code: 3/);
+                done();
+            });
+        });
+
+        it('fails when the archiver is not installed', done => {
+            const { list: verb } = util.getArchiver('application/x-fake-text');
+            const { cmd } = verb;
+            verb.cmd = paths.join(dir, 'no-such-archiver');
+            list('', err => {
+                verb.cmd = cmd;
+                assert.ok(err);
+                assert.match(err.message, /List failed: .*ENOENT/);
+                done();
+            });
+        });
+    });
+
     describe('bare gzip files', () => {
         const listWithOutput = (archive, output, cb) => {
-            const originalSpawn = pty.spawn;
-            pty.spawn = () => ({
-                onData: handler => process.nextTick(() => handler(output)),
-                onExit: handler => process.nextTick(() => handler({ exitCode: 0 })),
-            });
+            util.runListCommand = (cmd, args, options, done) =>
+                process.nextTick(() => done(null, output));
             util.listEntries(archive, 'application/gzip', (err, entries) => {
-                pty.spawn = originalSpawn;
+                delete util.runListCommand;
                 cb(err, entries);
             });
         };
