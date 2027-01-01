@@ -417,6 +417,20 @@ module.exports = () => {
                 loginTimeoutSeconds: 120,
 
                 //
+                //  A second SSH listener for the members of |groups|, who then
+                //  log in there and nowhere else, by password or key, token or
+                //  not. Nobody else logs in there, and the first account is
+                //  applied for there. Needs |enabled| above. Keep the port off
+                //  the internet: bind it to a VPN's address, or publish it
+                //  there only. See "Private Listener" in the SSH docs.
+                //
+                private: {
+                    enabled: false,
+                    port: 8890,
+                    groups: ['sysops'],
+                },
+
+                //
                 //  SSH clients whose reported terminal size cannot be believed, matched
                 //  against the full client identification string, case-insensitively.
                 //

@@ -40,6 +40,7 @@ const { EthRpc, isAllowedRpcUrl } = require('./eth_rpc.js');
 const { TokenChallenges } = require('./token_challenge.js');
 const WalletSshKey = require('./wallet_ssh_key.js');
 const TokenTiers = require('./token_tiers.js');
+const PrivateAccess = require('./private_access.js');
 const { getBaseUrl } = require('./web_util.js');
 const { Errors, ErrorReasons } = require('./enig_error.js');
 
@@ -285,10 +286,11 @@ function noteApplication(client, newUser) {
 //  on |client|'s connection? Only for the account a token shown there led
 //  to, or one made there. Asked before the password is checked, so that
 //  nobody without a token gets an answer about any password, or locks an
-//  account with wrong ones.
+//  account with wrong ones. On the private SSH listener any may be: see
+//  core/private_access.js.
 //
 function mayUsePassword(client, username) {
-    if (!isProofFirst()) {
+    if (!isProofFirst() || PrivateAccess.isPrivate(client)) {
         return true;
     }
     const proof = proofs.get(client);

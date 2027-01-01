@@ -1152,6 +1152,18 @@ module.exports = {
         description:
             'Seconds a connection may take from connecting to reaching the shell (key exchange and login) before it is disconnected. 0 disables; at most 2147483 (about 24.8 days).',
     },
+    'loginServers.ssh.private.enabled': {
+        type: 'boolean',
+        description:
+            'A second SSH listener, the only place the members of its groups log in, and where nobody else does. Keep its port off the internet.',
+    },
+    'loginServers.ssh.private.port': PORT,
+    'loginServers.ssh.private.groups': {
+        type: 'array',
+        items: { type: 'string' },
+        description:
+            "Groups whose members log in on the private listener only. The first account counts as one of 'sysops'.",
+    },
     'loginServers.webSocket.ws.port': PORT,
     'loginServers.webSocket.wss.port': PORT,
     'loginServers.webSocket.proxied': {
@@ -1179,6 +1191,7 @@ module.exports = {
     //
     'loginServers.telnet.address': BIND_ADDRESS,
     'loginServers.ssh.address': BIND_ADDRESS,
+    'loginServers.ssh.private.address': BIND_ADDRESS,
     'loginServers.webSocket.ws.address': BIND_ADDRESS,
     'loginServers.webSocket.wss.address': BIND_ADDRESS,
     'contentServers.web.http.address': BIND_ADDRESS,

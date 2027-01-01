@@ -18,6 +18,7 @@ const {
 } = require('../../message_area.js');
 const User = require('../../user.js');
 const TokenLogin = require('../../token_login.js');
+const PrivateAccess = require('../../private_access.js');
 const Errors = require('../../enig_error.js').Errors;
 const Message = require('../../message.js');
 const FTNAddress = require('../../ftn_address.js');
@@ -612,6 +613,16 @@ class NNTPServer extends NNTPServerBase {
                     this.log.info(
                         { username, ip: this._address(session) },
                         `NNTP login refused for "${username}": account requires 2-factor authentication, which NNTP does not support`
+                    );
+                    return resolve(false);
+                }
+
+                //  logs in on the private SSH listener only; answered as a
+                //  wrong password is
+                if (PrivateAccess.refusesLogin(null, user)) {
+                    this.log.warn(
+                        { username, ip: this._address(session) },
+                        `NNTP login refused for "${username}": this account logs in on the private SSH listener only`
                     );
                     return resolve(false);
                 }

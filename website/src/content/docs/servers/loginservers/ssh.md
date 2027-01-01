@@ -27,6 +27,7 @@ Entries available under `config.loginServers.ssh`:
 | `algorithms` | No | Configuration block for SSH algorithms. Includes keys of `kex`, `cipher`, `hmac`, and `compress`. See the algorithms section in the [ssh2-streams](https://github.com/mscdex/ssh2-streams#ssh2stream-methods) documentation for details. For defaults set by ENiGMA½, see `core/config_default.js`.
 | `traceConnections` | No | Set to `true` to enable full trace-level information on SSH connections.
 | `loginTimeoutSeconds` | No | How long, in seconds, a connection may take from connecting to reaching the shell before it is disconnected. Defaults to `120`, the same as OpenSSH's `LoginGraceTime`. `0` turns the limit off; the most it can be is `2147483` (about 24.8 days, the longest timer Node can run). See [Login Timeout](#login-timeout).
+| `private` | No | A second SSH listener, the only place members of some groups log in. Off by default. See [Private Listener](#private-listener).
 | `untrustedTermSizeClients` | No | List of SSH client identification strings whose reported terminal size should be skipped, compared in full and case-insensitively. Defaults to `[ "SSH-2.0-cryptlib" ]`, which covers NetRunner: stock cryptlib hardcodes the terminal size as 80x48 and gives the application no way to change it. The size is established by querying the terminal instead, falling back to the usual 80x25 assumption if that query fails. Matching is deliberately exact rather than by substring: SyncTERM reports the actual size but identifies as `SSH-2.0-cryptlib(SBBS)` on 1.9rc4 and `SSH-2.0-SyncTERM_<version>` on newer builds, so a loose match on `cryptlib` would wrongly catch it. Remove an entry if a client's size reporting is fixed upstream.
 
 * *IMPORTANT* With the `privateKeyPass` option set, make sure that you verify that the config file is not readable by other users!
@@ -68,6 +69,32 @@ loginServers: {
     }
 }
 ```
+
+### Private Listener
+
+With `private` enabled, the board listens for SSH on a second port, and the members of `groups` log in there and nowhere else. Use it to keep sysop logins off the internet: make that port reachable over a VPN only.
+
+```hjson
+loginServers: {
+    ssh: {
+        enabled: true
+        private: {
+            enabled: true
+            port: 8890
+            //  this machine's address on the VPN
+            address: 100.64.0.1
+            groups: [ "sysops" ]
+        }
+    }
+}
+```
+
+* On the private listener, a member logs in by password or public key. With [`users.tokenLogin.proofFirst`](../../configuration/security.md#token-first) no token is asked for first. Anybody else is refused.
+* Everywhere else (telnet, the public SSH port, WebSocket, NNTP, the REST API) a member is refused, with the same answer as for a wrong password.
+* The first account of a board is its sysop, so it is applied for on the private listener (`ssh -p 8890 new@...`), and only that one is.
+* The listener is not held back by `general.maxConnections`.
+
+What counts is the port a caller came in on, not their address. **Keeping that port private is up to you**: without `address` it listens on every interface. In a container, publish it on the VPN's address only.
 
 ## Generate a SSH Private Key
 

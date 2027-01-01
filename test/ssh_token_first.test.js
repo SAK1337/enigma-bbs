@@ -86,6 +86,7 @@ describe('SSH with the token first (users.tokenLogin.proofFirst)', function () {
     let derives;
     let savedDerive;
     let userSeq = 0;
+    let onPrivateListener = false; //  which listener the calls come in on
 
     before(done => {
         config = _.merge(configDefault(), {
@@ -161,6 +162,7 @@ describe('SSH with the token first (users.tokenLogin.proofFirst)', function () {
         server = new ssh2.Server({ hostKeys: [generateKeys('ed25519').private] });
         server.on('connection', (conn, info) => {
             const client = new ssh.SSHClient(conn, info);
+            client.isPrivateAccess = onPrivateListener;
             client.log = makeLog();
             client.connectLog = client.log;
             client.session = { id: 1, uniqueId: `session-${serverClients.length}` };
@@ -433,5 +435,124 @@ describe('SSH with the token first (users.tokenLogin.proofFirst)', function () {
         assert.equal(wrong.ready, false);
         assert.ok(derives > 0, 'the password was checked');
         assert.notEqual(wrong.serverClient.isNotLoggedIn, true);
+    });
+
+    describe('with a private listener (loginServers.ssh.private)', () => {
+        let sysop;
+        const wipe = () =>
+            db.exec(
+                'DELETE FROM user; DELETE FROM user_property; DELETE FROM user_group_member;'
+            );
+        const password = { type: 'password', password: RightPass };
+
+        beforeEach(() => {
+            config.loginServers.ssh.private.enabled = true;
+            onPrivateListener = true;
+            wipe();
+            sysop = addUser({ withKey: true, group: 'sysops' });
+        });
+
+        afterEach(() => {
+            config.loginServers.ssh.private.enabled = false;
+            config.loginServers.ssh.private.groups = ['sysops'];
+            onPrivateListener = false;
+        });
+
+        function assertRefused(result) {
+            assert.equal(result.ready, false);
+            assert.equal(result.serverClient.user.userId, 0);
+            assert.equal(result.serverClient.user.isAuthenticated(), false);
+        }
+
+        it('is off by default', () => {
+            assert.equal(configDefault().loginServers.ssh.private.enabled, false);
+        });
+
+        it('there, a sysop logs in by password, with no token', async () => {
+            const result = await call(sysop.username, [password]);
+            assert.equal(result.ready, true, `logged in (${result.error})`);
+            assert.equal(result.serverClient.user.userId, sysop.userId);
+            assert.equal(result.serverClient.user.isAuthenticated(), true);
+            assert.equal(result.firstMenu, 'sshConnected');
+        });
+
+        it('there, a wrong password is refused, and nobody is let in as nobody', async () => {
+            assertRefused(
+                await call(sysop.username, [{ type: 'password', password: 'wrong' }])
+            );
+            assert.ok(derives > 0, 'it was checked');
+            assertRefused(await call('no-such-name', [password]));
+            assertRefused(await call(sysop.username, [{ type: 'none' }]));
+        });
+
+        it('there, somebody else is refused with the right password or key', async () => {
+            const user = addUser({ withKey: true });
+            assertRefused(await call(user.username, [password]));
+            assertRefused(
+                await call(user.username, [{ type: 'publickey', key: user.key }])
+            );
+        });
+
+        it('elsewhere, a sysop is refused by key and no password is read', async () => {
+            onPrivateListener = false;
+            assertRefused(
+                await call(sysop.username, [{ type: 'publickey', key: sysop.key }])
+            );
+            derives = 0;
+            assertLetInAsNobody(await call(sysop.username, [password]));
+        });
+
+        it('elsewhere, a sysop is refused by password without the token first', async () => {
+            onPrivateListener = false;
+            config.users.tokenLogin.proofFirst = false;
+            assertRefused(await call(sysop.username, [password]));
+            //  a second one: not only the first account counts
+            const second = addUser({ group: 'sysops' });
+            assertRefused(await call(second.username, [password]));
+        });
+
+        it('elsewhere, everybody else logs in as ever', async () => {
+            onPrivateListener = false;
+            config.users.tokenLogin.proofFirst = false;
+            config.users.tokenLogin.enabled = false;
+            try {
+                const user = addUser();
+                const result = await call(user.username, [password]);
+                assert.equal(result.ready, true, `logged in (${result.error})`);
+                assert.equal(result.serverClient.user.userId, user.userId);
+            } finally {
+                config.users.tokenLogin.enabled = true;
+            }
+        });
+
+        it('the first account counts whatever its groups, and no groups means sysops', async () => {
+            const PrivateAccess = require('../core/private_access.js');
+            for (const groups of [['sysops'], [], 'sysops', undefined]) {
+                config.loginServers.ssh.private.groups = groups;
+                assert.equal(PrivateAccess.isMember({ userId: 1, groups: [] }), true);
+                assert.equal(
+                    PrivateAccess.isMember({ userId: 2, groups: ['sysops'] }),
+                    true
+                );
+                assert.equal(
+                    PrivateAccess.isMember({ userId: 2, groups: ['users'] }),
+                    false
+                );
+            }
+        });
+
+        it('the first account is applied for there, and no other', async () => {
+            const { refusesApplication } = require('../core/private_access.js');
+            const there = { isPrivateAccess: true };
+            assertRefused(await call('new', [password]));
+            assert.equal(refusesApplication(there), true);
+            assert.equal(refusesApplication({}), false);
+
+            wipe();
+            const result = await call('new', [password]);
+            assert.equal(result.firstMenu, 'sshConnectedNewUser');
+            assert.equal(refusesApplication(there), false);
+            assert.equal(refusesApplication({}), true);
+        });
     });
 });

@@ -949,6 +949,40 @@
                             "maximum": 2147483,
                             "default": 120
                         },
+                        "private": {
+                            "type": "object",
+                            "properties": {
+                                "enabled": {
+                                    "description": "A second SSH listener, the only place the members of its groups log in, and where nobody else does. Keep its port off the internet.",
+                                    "type": "boolean",
+                                    "default": false
+                                },
+                                "port": {
+                                    "type": "number",
+                                    "minimum": 1,
+                                    "maximum": 65535,
+                                    "default": 8890
+                                },
+                                "groups": {
+                                    "description": "Groups whose members log in on the private listener only. The first account counts as one of 'sysops'.",
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string"
+                                    },
+                                    "default": [
+                                        "sysops"
+                                    ]
+                                },
+                                "address": {
+                                    "description": "Interface to bind to. Unset binds every interface.",
+                                    "type": "string"
+                                }
+                            },
+                            "patternProperties": {
+                                "^_": true
+                            },
+                            "additionalProperties": false
+                        },
                         "untrustedTermSizeClients": {
                             "type": "array",
                             "items": {

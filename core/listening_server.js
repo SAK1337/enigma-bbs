@@ -23,6 +23,7 @@ const ListenerCloseTimeoutMs = 1000;
 //
 const ServerFields = [
     'server', //  telnet, ssh, gopher, the MRC multiplexer
+    'privateServer', //  ssh: the listener of loginServers.ssh.private
     'httpServer', //  web (http)
     'httpsServer', //  web (https)
     'insecure.httpServer', //  websocket (ws://)
