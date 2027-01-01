@@ -28,8 +28,14 @@ const quietLog = {
     },
 };
 
+//  A limit in time, not in event loop turns: the art is read from disk, and an
+//  idle loop can turn many hundreds of times before a read comes back. Under
+//  the suite's 5 s test timeout, so a real hang still says what it waited for.
+const WAIT_LIMIT_MS = 4000;
+
 async function waitFor(cond, what) {
-    for (let i = 0; i < 500 && !cond(); ++i) {
+    const deadline = performance.now() + WAIT_LIMIT_MS;
+    while (!cond() && performance.now() < deadline) {
         await new Promise(resolve => setImmediate(resolve));
     }
     assert.ok(cond(), `timed out waiting for ${what}`);
