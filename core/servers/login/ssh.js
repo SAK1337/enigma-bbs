@@ -17,6 +17,7 @@ const ACS = require('../../acs.js');
 const { stripAllControlCodes } = require('../../string_util.js');
 const WalletSshKey = require('../../wallet_ssh_key.js');
 const TokenLogin = require('../../token_login.js');
+const PrivateAccess = require('../../private_access.js');
 
 //  deps
 const ssh2 = require('ssh2');
@@ -162,7 +163,10 @@ function SSHClient(clientConn, connInfo) {
     clientConn.on('authentication', function authAttempt(ctx) {
         const username = ctx.username || '';
         const config = Config();
-        self.isNewUser = (config.users.newUserNames || []).indexOf(username) > -1;
+        //  on the private listener only the first account is applied for
+        self.isNewUser =
+            (config.users.newUserNames || []).indexOf(username) > -1 &&
+            !(self.isPrivateAccess && PrivateAccess.hasAccounts());
 
         self.log.trace(
             { method: ctx.method, username: username, newUser: self.isNewUser },
@@ -655,7 +659,10 @@ function SSHClient(clientConn, connInfo) {
         //  is not read. A request with no method is refused with the list,
         //  so a client offers its keys before it gets here.
         //
-        if (TokenLogin.isProofFirst()) {
+        //  Not on the private listener (see core/private_access.js): who
+        //  logs in there may have no token, and nobody is let in as nobody.
+        //
+        if (TokenLogin.isProofFirst() && !self.isPrivateAccess) {
             const acceptNotLoggedIn = () => {
                 //  logged in by a request before this one: nothing to add
                 if (!(self.user.userId > 0)) {
@@ -1170,9 +1177,22 @@ exports.getModule = class SSHServerModule extends LoginServerModule {
         //
         ssh2.Server.KEEPALIVE_CLIENT_INTERVAL = 0;
 
-        this.server = new ssh2.Server(serverConf);
-        this.server.on('connection', (conn, info) => {
-            Log.info(info, 'New SSH connection');
+        this.server = this.createListener(serverConf, false);
+        if (PrivateAccess.isEnabled()) {
+            this.privateServer = this.createListener(serverConf, true);
+        }
+
+        return cb(null);
+    }
+
+    //  |isPrivate|: the listener of loginServers.ssh.private
+    createListener(serverConf, isPrivate) {
+        const server = new ssh2.Server(serverConf);
+        server.on('connection', (conn, info) => {
+            Log.info(
+                isPrivate ? Object.assign({ private: true }, info) : info,
+                'New SSH connection'
+            );
 
             //  Send each SSH packet as soon as it is written. Without the
             //  native crypto addon (it does not build on every Node.js
@@ -1182,10 +1202,11 @@ exports.getModule = class SSHServerModule extends LoginServerModule {
             //  keystroke echo.
             conn.setNoDelay(true);
 
-            this.handleNewClient(new SSHClient(conn, info), conn._sock, ModuleInfo);
+            const client = new SSHClient(conn, info);
+            client.isPrivateAccess = isPrivate;
+            this.handleNewClient(client, conn._sock, ModuleInfo);
         });
-
-        return cb(null);
+        return server;
     }
 
     listen(cb) {
@@ -1194,29 +1215,40 @@ exports.getModule = class SSHServerModule extends LoginServerModule {
             return cb(null);
         }
 
-        const port = parseInt(config.loginServers.ssh.port);
-        if (isNaN(port)) {
-            Log.error(
-                { server: ModuleInfo.name, port: config.loginServers.ssh.port },
-                'Cannot load server (invalid port)'
-            );
-            return cb(Errors.Invalid(`Invalid port: ${config.loginServers.ssh.port}`));
-        }
-
-        const address = config.loginServers.ssh.address;
-
-        return listenServer(
-            this.server,
-            { name: 'ssh', port, address, log: Log },
-            err => {
-                if (!err) {
-                    Log.info(
-                        { server: ModuleInfo.name, port, address },
-                        'Listening for connections'
-                    );
-                }
+        const { port, address } = config.loginServers.ssh;
+        return this.listenOn(this.server, 'ssh', port, address, err => {
+            if (err || !this.privateServer) {
                 return cb(err);
             }
-        );
+            const priv = config.loginServers.ssh.private;
+            return this.listenOn(
+                this.privateServer,
+                'ssh-priv',
+                priv.port,
+                priv.address,
+                cb
+            );
+        });
+    }
+
+    listenOn(server, name, configPort, address, cb) {
+        const port = parseInt(configPort);
+        if (isNaN(port)) {
+            Log.error(
+                { server: ModuleInfo.name, listener: name, port: configPort },
+                'Cannot load server (invalid port)'
+            );
+            return cb(Errors.Invalid(`Invalid port: ${configPort}`));
+        }
+
+        return listenServer(server, { name, port, address, log: Log }, err => {
+            if (!err) {
+                Log.info(
+                    { server: ModuleInfo.name, listener: name, port, address },
+                    'Listening for connections'
+                );
+            }
+            return cb(err);
+        });
     }
 };

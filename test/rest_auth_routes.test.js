@@ -252,6 +252,32 @@ describe('REST auth routes: refresh cookie lifecycle', () => {
         assert.equal(checks, 1);
     });
 
+    it('refuses who logs in on the private SSH listener only (loginServers.ssh.private)', async () => {
+        const config = configModule.get();
+        const saved = config.loginServers;
+        config.loginServers = { ssh: { private: { enabled: true, groups: ['sysops'] } } };
+        try {
+            const ctx = makeRoutes();
+            let groups = ['sysops'];
+            User.prototype.authenticateFactor1 = function (authInfo, next) {
+                this.userId = testUserId;
+                this.username = 'fixture';
+                this.groups = groups;
+                this.authenticated = true;
+                next(null);
+            };
+            //  testUserId may be 1, which is a sysop whatever its groups
+            const refused = await ctx.request('login');
+            assert.equal(refused.status, 401, 'answered as a wrong password is');
+
+            config.loginServers.ssh.private.groups = ['others'];
+            groups = ['users'];
+            assert.equal((await ctx.request('login')).status, 200);
+        } finally {
+            config.loginServers = saved;
+        }
+    });
+
     it('answers an unknown name as a wrong password, wait and budget alike (#1224)', async () => {
         const LoginLimiter = require('../core/login_limiter');
         const configDefault = require('../core/config_default');

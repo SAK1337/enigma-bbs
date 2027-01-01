@@ -20,6 +20,7 @@ const {
 } = require('./message_area.js');
 const { getFileAreaByTag, getDefaultFileAreaTag } = require('./file_base_area.js');
 const TokenLogin = require('./token_login.js');
+const PrivateAccess = require('./private_access.js');
 
 //  deps
 const async = require('async');
@@ -198,6 +199,28 @@ function userLogin(client, username, password, options, cb) {
                     null,
                     'Login abandoned: the client sent another request during login',
                     'warn'
+                )
+            );
+        }
+
+        //
+        //  loginServers.ssh.private: its members log in on that listener
+        //  only, and nobody else does there. Answered and counted as a wrong
+        //  password is, so it does not tell that the password was right.
+        //
+        if (PrivateAccess.refusesLogin(client, loginUser)) {
+            client.log.warn(
+                { username, ip: client.remoteAddress },
+                PrivateAccess.isPrivate(client)
+                    ? 'Login refused: not a member of loginServers.ssh.private.groups'
+                    : 'Login refused: this account logs in on the private SSH listener only'
+            );
+            resetLogin(client, loginUser);
+            return cb(
+                transformLoginError(
+                    Errors.AccessDenied('Invalid password'),
+                    client,
+                    username
                 )
             );
         }

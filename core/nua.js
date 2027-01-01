@@ -10,6 +10,7 @@ const messageArea = require('./message_area.js');
 const { getISOTimestampString } = require('./database.js');
 const UserProps = require('./user_property.js');
 const TokenLogin = require('./token_login.js');
+const PrivateAccess = require('./private_access.js');
 
 //  deps
 const _ = require('lodash');
@@ -88,6 +89,18 @@ exports.getModule = class NewUserAppModule extends MenuModule {
             },
 
             createApplicant: function (formData, extraArgs, cb) {
+                //  the first account, the sysop's, is made on the private
+                //  listener if there is one, and no other is
+                if (PrivateAccess.refusesApplication(self.client)) {
+                    self.client.log.warn(
+                        { ip: self.client.remoteAddress },
+                        'Application refused: the first account is made on the private SSH listener, and only that one'
+                    );
+                    return self.gotoMenu(extraArgs.error, err => {
+                        return err ? self.prevMenu(cb) : cb(null);
+                    });
+                }
+
                 const newUser = new User();
 
                 newUser.username = formData.value.username;
