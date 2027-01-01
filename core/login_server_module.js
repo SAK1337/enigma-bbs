@@ -238,7 +238,15 @@ module.exports = class LoginServerModule extends ServerModule {
             refreshAllNodesBusyMessage();
         }
 
-        if (maxConnections > 0 && numConnections >= maxConnections) {
+        //
+        //  A full board does not keep out who comes in on the private SSH
+        //  listener (core/private_access.js): a sysop can see to it then.
+        //
+        if (
+            maxConnections > 0 &&
+            numConnections >= maxConnections &&
+            true !== client.isPrivateAccess
+        ) {
             //
             //  The client is not tracked, so it never gets the node logger
             //  addNewClient() gives it. Transport code that runs while it is

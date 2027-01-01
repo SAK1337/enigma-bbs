@@ -16,6 +16,7 @@ const UserProps = require('../../user_property');
 const { ErrorReasons } = require('../../enig_error');
 const { verifyFactor2_OTP } = require('../../user_2fa_otp');
 const TokenLogin = require('../../token_login');
+const PrivateAccess = require('../../private_access');
 const Config = require('../../config').get;
 const { isTooLarge } = require('../../http_body');
 
@@ -348,6 +349,16 @@ function _loginHandler(req, resp, webServer, log) {
         user.authenticateFactor1(authInfo, authErr => {
             if (authErr) {
                 log.info({ username }, 'REST API login failed');
+                return badCredentials(resp);
+            }
+
+            //  logs in on the private SSH listener only; answered as a wrong
+            //  password is
+            if (PrivateAccess.refusesLogin(null, user)) {
+                log.warn(
+                    { username },
+                    'REST API login refused: this account logs in on the private SSH listener only'
+                );
                 return badCredentials(resp);
             }
 

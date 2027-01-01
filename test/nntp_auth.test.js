@@ -147,6 +147,30 @@ describe('NNTP authentication', function () {
             configModule._popTestConfig(previous);
         }
     });
+
+    it('refuses who logs in on the private SSH listener only (loginServers.ssh.private)', async function () {
+        const configModule = require('../core/config.js');
+        const previous = configModule._pushTestConfig({
+            loginServers: { ssh: { private: { enabled: true, groups: ['sysops'] } } },
+        });
+        try {
+            let groups = ['sysops'];
+            User.prototype.authenticateFactor1 = function (info, cb) {
+                this.userId = 7;
+                this.groups = groups;
+                this.authenticated = true;
+                return cb(null);
+            };
+            const session = makeSession();
+            assert.equal(await makeServer()._authenticate(session), false);
+            assert.equal(session.authUser, undefined);
+
+            groups = ['users'];
+            assert.equal(await makeServer()._authenticate(makeSession()), true);
+        } finally {
+            configModule._popTestConfig(previous);
+        }
+    });
 });
 
 //
