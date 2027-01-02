@@ -7,6 +7,8 @@ The beta releases, 0.6.3-beta and older, are in [WHATSNEW-ARCHIVE.md](WHATSNEW-A
 
 _Merged since the last release: on `master` now, and in the next release._
 
+* **Dependencies with known vulnerabilities are updated**: `glob` to 15, and `minimatch`, `semver`, `js-yaml` and `peggy` to fixed versions. `npm audit` reports none. Run `npm install` after updating.
+
 * **The WebSocket library `ws` is now 8.23.4**, which fixes several ways to crash a board or exhaust its memory from outside. Run `npm install` after updating.
 
 * **Sysop logins can be kept off the internet.** With `loginServers.ssh.private`, the board listens for SSH on a second port, and members of its `groups` (`sysops` by default) log in there and nowhere else: telnet, the public SSH port, WebSocket, NNTP and the REST API refuse them as they do a wrong password. Nobody else logs in there. Bind the port to a VPN's address, or publish it there only. With `users.tokenLogin.proofFirst`, a password is enough on that port. Off by default. See [Private Listener](https://enigma-bbs.github.io/servers/loginservers/ssh/#private-listener).
